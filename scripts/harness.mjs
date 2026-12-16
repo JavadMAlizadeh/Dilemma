@@ -271,7 +271,7 @@ const scenarios = {
   'pop-invitees': {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
     after: [],
-    click: ['.seat-chip:nth-child(2)'],
+    click: ['.seat-wrap:nth-child(2) .seat-chip'],
   },
   'pop-settings': {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
@@ -292,6 +292,11 @@ const scenarios = {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
     after: [{ type: 'openModels', from: 'addProvider' }],
     replies: { modelsOpen: { type: 'models', state: modelsState } },
+  },
+  'seat-remove': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [],
+    hover: '.seat-wrap:nth-child(2)',
   },
   'pop-mute': {
     init: {
@@ -376,6 +381,12 @@ for (const [name, sc] of Object.entries(scenarios)) {
         setTimeout(() => {
           window.postMessage(scenario.init, '*');
           for (const m of scenario.after) setTimeout(() => window.postMessage(m, '*'), 20);
+          if (scenario.hover) setTimeout(() => {
+            const st = document.createElement('style');
+            st.textContent = '.hover-sim .seat-x { display: inline-flex; } .hover-sim .seat-chip { background: var(--hover); }';
+            document.head.append(st);
+            document.querySelector(scenario.hover)?.classList.add('hover-sim');
+          }, 120);
           (scenario.click || []).forEach((sel, i) => setTimeout(() => document.querySelector(sel)?.click(), 120 + i * 120));
           if (scenario.type) setTimeout(() => {
             const ta = document.querySelector('.composer-input');

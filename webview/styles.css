@@ -740,6 +740,39 @@ body.drafting .chat-head {
   padding-left: 6px;
   border-left: 1px solid var(--outline-soft);
 }
+.seat-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.seat-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--outline-soft);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--muted);
+  cursor: pointer;
+}
+.seat-x svg {
+  width: 12px;
+  height: 12px;
+}
+.seat-x:hover {
+  color: var(--fg);
+  background: var(--hover);
+}
+.seat-wrap:hover .seat-x,
+.seat-wrap:focus-within .seat-x {
+  display: inline-flex;
+}
 .tb-right {
   display: flex;
   align-items: center;

@@ -104,7 +104,7 @@ The Dilemma view is one chat, in the style of Claude Code. It starts in the Acti
 
 There is no setup form: everything happens in the composer at the bottom.
 
-1. **Seat your invitees.** They sit in the composer's bottom row as chips showing their model and effort, for example "● Opus 5.5 High". The 👥 icon opens the Invitees window, where **Invite another** seats someone new; click a chip to change its provider, model, effort, name, role, character (one of the presets or your own) and color. The same brand can sit at the table several times, on different models, up to 8 invitees. New invitees are named after their seat, such as "Claude - Opus 5.5"; the name follows the model until you type your own.
+1. **Seat your invitees.** They sit in the composer's bottom row as chips showing their model and effort, for example "● Opus 5.5 High". The 👥 icon opens the Invitees window, where **Invite another** seats someone new; click a chip to change its provider, model, effort, name, role, character (one of the presets or your own) and color. Hover over a chip and click its × to remove that invitee. The same brand can sit at the table several times, on different models, up to 8 invitees. New invitees are named after their seat, such as "Claude - Opus 5.5"; the name follows the model until you type your own.
 2. **Write the dilemma and press Enter.** What you send first becomes the question on the table, and the meeting starts. Be specific: the options, the constraints and what a good outcome looks like. If something is missing (nobody is invited, say), Dilemma tells you in the chat and offers a fix; the dilemma stays and **Start meeting** (or `/start`) starts it later.
 
 Each section of the old setup has one icon in the bottom row, which opens its window:

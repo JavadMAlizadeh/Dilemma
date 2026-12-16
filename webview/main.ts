@@ -1265,7 +1265,7 @@ function seatChip(p: Participant): HTMLElement {
   ]
     .filter(Boolean)
     .join('\n');
-  return h(
+  const chipEl = h(
     'button',
     {
       class: `seat-chip${speaking ? ' speaking' : ''}${next ? ' next' : ''}${broken ? ' broken' : ''}${p.muted && !isDraft() ? ' muted' : ''}${pop?.kind === 'invitees' && pop.focus === p.id ? ' on' : ''}`,
@@ -1276,6 +1276,25 @@ function seatChip(p: Participant): HTMLElement {
     p.muted && !isDraft() ? h('span', { class: 'seat-muted' }, icon('muted')) : h('span', { class: 'dot' }),
     h('span', { class: 'seat-model' }, modelName(prov, p.model)),
     p.effort ? h('span', { class: 'seat-effort' }, cap(p.effort)) : null,
+  );
+  if (!isDraft()) return chipEl;
+  return h(
+    'span',
+    { class: 'seat-wrap' },
+    chipEl,
+    h(
+      'button',
+      {
+        class: 'seat-x',
+        title: `Remove ${p.name}`,
+        'aria-label': `Remove ${p.name}`,
+        onclick: (e: Event) => {
+          e.stopPropagation();
+          removeInvitee(p.id);
+        },
+      },
+      icon('x'),
+    ),
   );
 }
 
