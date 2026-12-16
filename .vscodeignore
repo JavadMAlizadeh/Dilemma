@@ -13,3 +13,4 @@ media/logo.png
 esbuild.mjs
 tsconfig.json
 .gitignore
+_Plan/**

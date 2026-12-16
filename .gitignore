@@ -4,3 +4,6 @@ out/
 dist-vsix/
 *.vsix
 .DS_Store
+
+# Working plan for new chats (local only)
+_Plan/
