@@ -181,6 +181,17 @@ Alignment is part of the chat. After each round, a card shows where everyone sta
 
 After the conclusion, the final card adds each member's **agreement with the decision** and **how the meeting evolved**: consensus over the rounds and every member's position at every stage.
 
+#### Reading the alignment cards
+
+Each card has a folded **How to read this** with a short version of what follows.
+
+- **An estimate, not a measurement.** After each round, the chair's model reads the transcript and judges where everyone stands. The numbers are its reading of the debate, so check them against what was actually said, especially before relying on them.
+- **Positions.** Each position is one recommendation, worded by the chair's model. Members who recommend substantially the same thing share a position even if their reasons differ, and a position keeps its color on every card. The % after a name is that member's confidence: what they stated, or else the chair's estimate from how firmly they argued.
+- **Agreement and consensus.** Each pair of members gets an agreement score: 100 means the same recommendation for the same reasons, about 50 means partial overlap, and 0 means opposed. Consensus is the average over every pair. As a rough guide, 80 or more is broad agreement, 50–80 is partial, and under 50 is a real split. The number after it is the change since the previous map.
+- **moved** (in the cards) and **changed** (in *How the meeting evolved*) mark a member who took a different position than at the previous map. Read that member's turn: what changed their mind is often the most useful part of the meeting.
+- **Agreement with the decision** (final card only) shows how closely each member's final position matches the conclusion, from 100 (fully) to 0 (opposed). Before acting on the decision, read the closing statement of anyone who scores low: they are telling you what the decision may have missed.
+- **High consensus is not proof.** AI models tend to give way to one another, so a quick rise in consensus can be politeness rather than persuasion. Look at whether someone moved because of an argument or a fact, or simply fell in line. A split that lasts to the end is useful too: it shows where the decision rests on your own judgment.
+
 Hover over or focus a member, a cell or a point for their own words. Maps are made in the background, so the meeting never waits for them. If a map fails, its card offers **Try again**; if alignment maps were off, `/map` (or the button after the conclusion) maps the missing stages.
 
 A meeting keeps running while the view shows another one.

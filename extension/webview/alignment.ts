@@ -539,7 +539,31 @@ export function stageCard(stage: string, ctx: AlignContext, deps: AlignDeps, wid
     evolved.append(positionsCard(snaps, order, ctx, deps));
     card.append(evolved);
   }
+  card.append(readingHelp(stage === 'final' && !!s.decision?.length, deps));
   return card;
+}
+
+/** "How to read this", folded: where the numbers come from and what they do and don't say. */
+function readingHelp(withDecision: boolean, deps: AlignDeps): HTMLElement {
+  const { h } = deps;
+  const item = (label: string, text: string) => h('li', null, h('strong', null, label), ' ', text);
+  return h(
+    'details',
+    { class: 'ac-more ac-help' },
+    h('summary', null, 'How to read this'),
+    h(
+      'ul',
+      null,
+      item('An estimate, not a measurement.', 'The chair’s model reads the transcript after each round and judges where everyone stands. Treat the numbers as a summary to check against what was said.'),
+      item('Positions.', 'Each position is one recommendation; the same color means the same position across cards. The % after a name is their confidence: what they said, or else the chair’s estimate from how firmly they argued.'),
+      item('Agreement and consensus.', 'Two members score 100 when they recommend the same thing for the same reasons, about 50 when they partly overlap, 0 when they are opposed. Consensus is the average over every pair. As a rough guide: 80 or more is broad agreement, 50–80 partial, under 50 a real split.'),
+      item('moved, changed.', 'The member changed position since the previous map. Read their turn: what changed their mind is often the most useful part of the meeting.'),
+      withDecision
+        ? item('Agreement with the decision.', 'How closely each member’s final position matches the conclusion, from 100 (fully) to 0 (opposed). Before acting, read the closing statement of anyone who scores low.')
+        : null,
+      item('High consensus is not proof.', 'AI models tend to give way to each other, so a quick rise can be politeness rather than persuasion. A split that lasts shows where the decision rests on your own judgment.'),
+    ),
+  );
 }
 
 /** Stages that were spoken in but have no map, for a "Map them" prompt. */

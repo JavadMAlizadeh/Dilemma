@@ -1917,6 +1917,20 @@ body.drafting .chat-head {
 .ac-more > .viz-card {
   margin-top: 8px;
 }
+.ac-help ul {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 0.9em;
+  line-height: 1.45;
+}
+.ac-help strong {
+  color: var(--fg);
+  font-weight: 600;
+}
 .align-card .meters {
   display: flex;
   flex-direction: column;
