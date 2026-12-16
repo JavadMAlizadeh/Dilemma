@@ -282,6 +282,23 @@ const scenarios = {
     },
     after: [],
   },
+  pausing: {
+    init: {
+      type: 'init', meeting: meetingRoom, providers, presets, hasWorkspace: true,
+      state: { phase: 'discussion', running: true, speakingId: 'p-max', speakingKind: 'speech', queue: ['p-nova'], awaitingUser: false, pauseRequested: true, pendingUser: [], plannedRoundsDone: false },
+    },
+    after: [
+      { type: 'turnStart', messageId: 'live1', participantId: 'p-max', kind: 'speech', round: 2 },
+      { type: 'delta', messageId: 'live1', text: "Ada's right that the hot path is unnamed." },
+    ],
+  },
+  paused: {
+    init: {
+      type: 'init', meeting: { ...meetingRoom, round: 1, messages: transcript }, providers, presets, hasWorkspace: true,
+      state: { phase: 'discussion', running: false, queue: ['p-nova'], awaitingUser: true, pauseRequested: false, pendingUser: [], plannedRoundsDone: false },
+    },
+    after: [],
+  },
   done: {
     init: { type: 'init', meeting: meetingDone, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'concluded' } },
     after: [],
@@ -330,7 +347,17 @@ const scenarios = {
       hasWorkspace: true,
     },
     after: [],
-    click: ['.seat-chip:nth-of-type(2)'],
+    click: ['.seat-wrap:nth-child(2) .seat-chip'],
+  },
+  'seat-mute': {
+    init: { type: 'init', meeting: meetingRoom, providers, presets, state: idleState, hasWorkspace: true },
+    after: [],
+    hover: '.seat-wrap:nth-child(1)',
+  },
+  'seat-unmute': {
+    init: { type: 'init', meeting: { ...meetingRoom, participants: meetingRoom.participants.map((p) => (p.id === 'p-max' ? { ...p, muted: true } : p)) }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [],
+    hover: '.seat-wrap:nth-child(2)',
   },
   'pop-history': {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },

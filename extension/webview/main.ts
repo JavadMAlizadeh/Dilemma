@@ -1261,6 +1261,7 @@ function toolIcon(kind: PopKind, iconName: IconName, title: string, badge?: stri
       title,
       'aria-label': title,
       'aria-expanded': pop?.kind === kind ? 'true' : 'false',
+      'data-pop-opener': '',
       onclick: () => togglePop(kind),
     },
     icon(iconName),
@@ -1290,31 +1291,45 @@ function seatChip(p: Participant): HTMLElement {
       class: `seat-chip${speaking ? ' speaking' : ''}${next ? ' next' : ''}${broken ? ' broken' : ''}${p.muted && !isDraft() ? ' muted' : ''}${pop?.kind === 'invitees' && pop.focus === p.id ? ' on' : ''}`,
       style: { '--c': p.color },
       title: tip,
+      'data-pop-opener': '',
       onclick: () => openPop('invitees', p.id),
     },
     p.muted && !isDraft() ? h('span', { class: 'seat-muted' }, icon('muted')) : h('span', { class: 'dot' }),
     h('span', { class: 'seat-model' }, modelName(prov, p.model)),
     p.effort ? h('span', { class: 'seat-effort' }, cap(p.effort)) : null,
   );
-  if (!isDraft()) return chipEl;
-  return h(
-    'span',
-    { class: 'seat-wrap' },
-    chipEl,
-    h(
-      'button',
-      {
-        class: 'seat-x',
-        title: `Remove ${p.name}`,
-        'aria-label': `Remove ${p.name}`,
-        onclick: (e: Event) => {
-          e.stopPropagation();
-          removeInvitee(p.id);
+  // On hover, a corner button: remove the invitee before the meeting, mute or unmute them once it runs.
+  // It shows the action: the muted icon to mute, the sound icon to unmute.
+  const corner = isDraft()
+    ? h(
+        'button',
+        {
+          class: 'seat-x',
+          title: `Remove ${p.name}`,
+          'aria-label': `Remove ${p.name}`,
+          onclick: (e: Event) => {
+            e.stopPropagation();
+            removeInvitee(p.id);
+          },
         },
-      },
-      icon('x'),
-    ),
-  );
+        icon('x'),
+      )
+    : h(
+        'button',
+        {
+          class: 'seat-x',
+          title: p.muted ? `Unmute ${p.name}: they speak again from the next round` : `Mute ${p.name}: they sit out the rounds until you unmute them`,
+          'aria-label': p.muted ? `Unmute ${p.name}` : `Mute ${p.name}`,
+          // Keeps an open Invitees window open, so it shows the change.
+          'data-pop-opener': '',
+          onclick: (e: Event) => {
+            e.stopPropagation();
+            setMuted(p, !p.muted);
+          },
+        },
+        icon(p.muted ? 'sound' : 'muted'),
+      );
+  return h('span', { class: 'seat-wrap' }, chipEl, corner);
 }
 
 function renderToolbar(): void {
@@ -1382,10 +1397,49 @@ function renderToolbar(): void {
 const SPIN = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢'];
 let spinTimer = 0;
 
+/**
+ * The meeting stopped mid-round or mid-wrap-up (Pause or Stop) and waits to carry on.
+ * The bar above the box then shows Continue where Pause was, instead of a card in the chat.
+ */
+function pausedInBar(): boolean {
+  const s = session;
+  const m = meeting;
+  if (!s || !m || s.running || !s.awaitingUser || m.status !== 'active') return false;
+  const last = [...m.messages].reverse().find((x) => x.kind !== 'system');
+  if (last?.kind === 'error') return false;
+  if (s.phase === 'closing' || s.phase === 'conclusion') return true;
+  return s.queue.length > 0;
+}
+
 function renderActivity(): void {
   if (!els || !meeting) return;
   const s = session;
-  if (!s || (!s.running && !(s.analyzing ?? []).length)) {
+  const paused = pausedInBar();
+  if (s && (s.running || paused)) {
+    // Who is speaking shows in the chat; this line holds the controls, in the same places running or paused:
+    // Pause (Continue once paused), Stop, Conclude.
+    els.activity.classList.remove('hidden');
+    if (spinTimer) clearInterval(spinTimer);
+    spinTimer = 0;
+    const link = (label: string, title: string, run: () => void, disabled = false) =>
+      h('button', { class: 'linkish', title, disabled, onclick: run }, label);
+    els.activity.replaceChildren(
+      h('span', { class: 'act-hint' }, paused ? 'paused' : s.pauseRequested ? 'pausing after this speaker' : ''),
+      h(
+        'span',
+        { class: 'act-actions' },
+        paused
+          ? link('Continue', 'Carry on where the meeting stopped', () => post({ type: 'continue' }))
+          : link('Pause', 'Stop after the current speaker', () => post({ type: 'pause' }), s.pauseRequested),
+        link('Stop', 'Stop the speaker now (Esc)', () => post({ type: 'stop' }), paused),
+        meeting.status === 'active' && s.phase === 'discussion'
+          ? link('Conclude', 'Wrap up: closing statements, then the conclusion', () => post({ type: 'conclude' }))
+          : null,
+      ),
+    );
+    return;
+  }
+  if (!s || !(s.analyzing ?? []).length) {
     els.activity.replaceChildren();
     els.activity.classList.add('hidden');
     if (spinTimer) clearInterval(spinTimer);
@@ -1393,23 +1447,6 @@ function renderActivity(): void {
     return;
   }
   els.activity.classList.remove('hidden');
-  if (s.running) {
-    // Who is speaking shows in the chat; this line only says how to stop.
-    if (spinTimer) clearInterval(spinTimer);
-    spinTimer = 0;
-    els.activity.replaceChildren(
-      h('span', { class: 'act-hint' }, s.pauseRequested ? 'pausing after this speaker' : 'esc to stop'),
-      h(
-        'span',
-        { class: 'act-actions' },
-        s.pauseRequested ? null : h('button', { class: 'linkish', onclick: () => post({ type: 'pause' }) }, 'Pause'),
-        meeting.status === 'active' && s.phase === 'discussion'
-          ? h('button', { class: 'linkish', onclick: () => post({ type: 'conclude' }) }, 'Conclude')
-          : null,
-      ),
-    );
-    return;
-  }
   const spin = h('span', { class: 'spin', style: { '--c': 'var(--fg)' } }, SPIN[0]);
   if (!spinTimer) {
     let i = 0;
@@ -1501,7 +1538,8 @@ function openPop(kind: PopKind, focus?: string): void {
   closeMenu();
   renderPop();
   renderToolbar();
-  document.addEventListener('mousedown', outsidePop, true);
+  document.addEventListener('mousedown', pressPop, true);
+  document.addEventListener('click', outsidePop, true);
 }
 
 function togglePop(kind: PopKind): void {
@@ -1513,13 +1551,31 @@ function closePop(): void {
   pop = undefined;
   els?.pop.classList.add('hidden');
   els?.pop.replaceChildren();
-  document.removeEventListener('mousedown', outsidePop, true);
+  document.removeEventListener('mousedown', pressPop, true);
+  document.removeEventListener('click', outsidePop, true);
   renderToolbar();
 }
 
+/** Whether the press started in the window or on a button that opens one; then its click leaves the window alone. */
+let pressInPop = false;
+
+function inPop(t: EventTarget | null): boolean {
+  if (!els || !(t instanceof Node)) return false;
+  if (els.pop.contains(t)) return true;
+  return t instanceof Element && !!t.closest('[data-pop-opener]');
+}
+
+function pressPop(e: Event): void {
+  pressInPop = inPop(e.target);
+}
+
+// A click anywhere else closes the window. This runs on click, not on press: closing re-renders the toolbar,
+// and on press that would swap the clicked button out before its click, so the click would be lost.
+// Buttons that open a window handle it themselves, and a text selection dragged out of the window keeps it open.
 function outsidePop(e: Event): void {
-  const t = e.target as Node;
-  if (!els || els.pop.contains(t) || els.box.querySelector('.toolbar')?.contains(t)) return;
+  const started = pressInPop;
+  pressInPop = false;
+  if (started || inPop(e.target)) return;
   closePop();
 }
 
@@ -3183,6 +3239,9 @@ function renderFloor(): void {
         button('Reopen', 'refresh', () => post({ type: 'reopen' }), { small: true }),
       ),
     );
+  } else if (pausedInBar()) {
+    // Paused mid-round or mid-wrap-up: Continue is in the bar above the box, not in the chat.
+    el = null;
   } else if (s?.awaitingUser) {
     const last = [...m.messages].reverse().find((x) => x.kind !== 'system');
     const aiSpoke = m.messages.some((x) => x.kind === 'speech' && participantById(x.speakerId)?.kind === 'ai');
@@ -3197,13 +3256,6 @@ function renderFloor(): void {
           button('Continue without them', 'play', () => post({ type: 'continue' }), { small: true }),
           aiSpoke ? null : button('Back to setup', 'edit', () => post({ type: 'editSetup' }), { small: true }),
         ),
-      );
-    } else if (s.phase === 'closing' || s.phase === 'conclusion') {
-      el = h(
-        'div',
-        { class: 'floor' },
-        text('The wrap-up is paused.', 'Continue to hear the remaining closing statements and the conclusion.'),
-        actions(button('Continue', 'play', () => post({ type: 'continue' }), { kind: 'primary', small: true })),
       );
     } else if (s.plannedRoundsDone && !s.queue.length) {
       el = h(
@@ -3226,13 +3278,12 @@ function renderFloor(): void {
         ),
       );
     } else {
-      const paused = s.queue.length > 0;
       el = h(
         'div',
         { class: 'floor' },
-        text('You have the floor.', `${paused ? 'The round is paused.' : `Round ${m.round} is done.`} Share your view, ask someone with @name, or carry on.`),
+        text('You have the floor.', `Round ${m.round} is done. Share your view, ask someone with @name, or carry on.`),
         actions(
-          button(paused ? 'Continue' : `Start round ${m.round + 1}`, 'play', () => post({ type: 'continue' }), { kind: 'primary', small: true }),
+          button(`Start round ${m.round + 1}`, 'play', () => post({ type: 'continue' }), { kind: 'primary', small: true }),
           button('Conclude now', 'flag', () => post({ type: 'conclude' }), { small: true }),
         ),
       );
@@ -3275,25 +3326,28 @@ function submit(): void {
     remember(text);
     setText('');
     closeMenu();
+    // A command may open a window of its own; close the old one first.
+    if (pop) closePop();
     runCommand(text);
     return;
   }
+  // Sending closes every window and menu, so nothing open is left over from before the prompt.
+  if (isDraft() ? !text && !meeting.agenda.trim() : !text && !outgoing.length) return;
+  closeMenu();
+  if (pop) closePop();
   if (isDraft()) {
-    if (!text && !meeting.agenda.trim()) return;
     if (text) remember(text);
     setText('');
     startMeeting(text);
     renderAll();
     return;
   }
-  if (!text && !outgoing.length) return;
   remember(text);
   post({ type: 'send', text, attachments: outgoing.length ? outgoing : undefined });
   outgoing = [];
   setText('');
   renderChips();
   renderToolbar();
-  if (pop?.kind === 'files') renderPop();
 }
 
 function remember(text: string): void {
