@@ -2,6 +2,10 @@
 
 <img src="extension/assets/dilemma-hero.svg" alt="Dilemma: put a hard question to a room of AI models; they argue it out round by round and leave you with a decision" width="100%" />
 
+<p>
+  <a href="https://marketplace.visualstudio.com/items?itemName=JavadMAlizadeh.dilemma"><img alt="Install from the VS Code Marketplace" src="https://img.shields.io/badge/VS%20Code%20Marketplace-Install-14b8a6?style=flat-square&logo=visualstudiocode&logoColor=white&labelColor=0d1838" /></a>
+</p>
+
 </div>
 
 ---
@@ -12,7 +16,7 @@ Dilemma holds meetings with AI models. You put a question on the table and invit
 
 | Version | Folder | Status |
 | --- | --- | --- |
-| **VS Code extension** | [`extension/`](extension/) | Available. See its [README](extension/README.md) for requirements, install and use. |
+| **VS Code extension** | [`extension/`](extension/) | Available on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=JavadMAlizadeh.dilemma). See its [README](extension/README.md) for requirements, install and use. |
 
 Each version lives in its own folder, with its own build and documentation.
 

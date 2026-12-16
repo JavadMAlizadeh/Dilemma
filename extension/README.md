@@ -5,6 +5,7 @@
 <br />
 
 <p>
+  <a href="https://marketplace.visualstudio.com/items?itemName=JavadMAlizadeh.dilemma"><img alt="Install from the VS Code Marketplace" src="https://img.shields.io/badge/VS%20Code%20Marketplace-Install-14b8a6?style=flat-square&logo=visualstudiocode&logoColor=white&labelColor=0d1838" /></a>
   <img alt="VS Code 1.95+" src="https://img.shields.io/badge/VS%20Code-1.95%2B-0d1838?style=flat-square&logo=visualstudiocode&logoColor=white" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-0d1838?style=flat-square&logo=typescript&logoColor=white" />
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-14b8a6?style=flat-square&labelColor=0d1838" />
@@ -94,6 +95,8 @@ Things to know about open models:
 - **What can't be downloaded.** Cloud models aren't downloads, so the library leaves them out; they are in the **Cloud** tab. Ollama can't download a GGUF quantization that is split into several files; those are listed with their number of parts. Gated Hugging Face repositories need you to accept their terms on Hugging Face and to add your Ollama key (the text of `~/.ollama/id_ed25519.pub`) at [huggingface.co/settings/keys](https://huggingface.co/settings/keys).
 
 ## <a name="install" href="#install"><img src="assets/icons/install.svg" width="28" height="28" alt="" align="absmiddle" /></a> Install
+
+From the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=JavadMAlizadeh.dilemma): click **Install** there, or search for **Dilemma** in the Extensions view (by JavadMAlizadeh) and install it.
 
 From a packaged build:
 
