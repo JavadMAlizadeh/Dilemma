@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The Dilemma view is one chat, in the style of Claude Code. The setup form is gone: the first thing you send is the dilemma and starts the meeting.
-- The composer does the setup. Invitees sit in its bottom row as model chips (click one to change it; **+ Invite** seats another), and one icon per section opens its window: attachments and folders, invitees, how the meeting runs, providers. **Floor / Auto** switches whether the meeting waits for you after each round.
+- The composer does the setup. Invitees sit in its bottom row as model chips (click one to change it; the invitees icon seats another), and one icon per section opens its window: attachments and folders, invitees, how the meeting runs, providers. **Floor / Auto** switches whether the meeting waits for you after each round.
 - Slash commands with completion for every setting and action: `/invite`, `/model`, `/rounds`, `/length`, `/conclude`, `/help` and more.
 - Drop or paste files on the composer to attach them; long pasted text becomes an attachment. Files can be attached during the meeting too: they go with your remark and every invitee sees them from then on.
 - Rounds, answer length, order, chair, the floor and folders can be changed while the meeting runs.

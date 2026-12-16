@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 700" width="1280" height="700" role="img" aria-labelledby="flowt flowd">
+<title id="flowt">How a meeting runs</title>
+<desc id="flowd">A meeting in three phases. Set up in the composer: seat invitees, choose how it runs, add files and folders, send the dilemma. Discuss round by round: every invitee speaks, the chair maps the alignment, you have the floor, and another round follows while rounds are left. Wrap up: closing statements, the conclusion written by the chair, and the final alignment.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#070b19"/><stop offset="0.6" stop-color="#0d1535"/><stop offset="1" stop-color="#1a1f55"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="0.88" cy="0.08" r="0.62">
+    <stop offset="0" stop-color="#8b5cf6" stop-opacity="0.24"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glow2" cx="0.05" cy="1" r="0.5">
+    <stop offset="0" stop-color="#3b82f6" stop-opacity="0.14"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/>
+  </radialGradient>
+  <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+    <path d="M32 0H0V32" fill="none" stroke="#fff" stroke-opacity="0.03"/>
+  </pattern>
+  <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+  <marker id="m-call" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c9d6ff"/></marker><marker id="m-ret" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8ea2c9"/></marker><marker id="m-you" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A371F7"/></marker><marker id="m-done" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#86efac"/></marker><marker id="m-flow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a9b8e0"/></marker>
+  
+  <style>
+    .t { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .flow { stroke-dasharray: 5 9; animation: flow 1.8s linear infinite; }
+    @keyframes flow { to { stroke-dashoffset: -28; } }
+    .breathe { animation: breathe 3s ease-in-out infinite; }
+    @keyframes breathe { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
+    .hl { opacity: 0; animation: hl 13.2s linear infinite; }
+    @keyframes hl { 0% { opacity: 0; } 2% { opacity: .95; } 9.1% { opacity: .95; } 11.4% { opacity: 0; } 100% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .flow, .breathe, .anim, .anim * { animation: none !important; }
+      .packet { display: none; }
+    }
+  </style>
+</defs>
+<rect width="1280" height="700" rx="24" fill="url(#bg)"/>
+<rect width="1280" height="700" rx="24" fill="url(#grid)"/>
+<rect width="1280" height="700" rx="24" fill="url(#glow)"/>
+<rect width="1280" height="700" rx="24" fill="url(#glow2)"/>
+<rect x="0.5" y="0.5" width="1279" height="699" rx="23.5" fill="none" stroke="#fff" stroke-opacity="0.08"/>
+<text class="m" x="48" y="54" font-size="12" letter-spacing="2.4" fill="#b4a3ff">MEETING FLOW</text>
+<text class="t" x="47" y="86" font-size="26" font-weight="700" fill="#eef3ff" letter-spacing="-0.4">How a meeting runs</text>
+<text class="t" x="1232" y="82" font-size="12.5" text-anchor="end" fill="#9fb0d4">Everything happens in one chat; the composer sets it up.</text><circle cx="64" cy="146" r="9" fill="none" stroke="#A371F7" stroke-width="1.5"/>
+<text class="t" x="64" y="150" text-anchor="middle" font-size="11" font-weight="700" fill="#A371F7">1</text>
+<text class="m" x="82" y="150" font-size="12" letter-spacing="1.6" fill="#A371F7">SET UP · IN THE COMPOSER</text>
+<text class="m" x="1194" y="150" text-anchor="end" font-size="11" fill="#9fb0d4">you</text><circle cx="64" cy="308" r="9" fill="none" stroke="#7aa7ff" stroke-width="1.5"/>
+<text class="t" x="64" y="312" text-anchor="middle" font-size="11" font-weight="700" fill="#7aa7ff">2</text>
+<text class="m" x="82" y="312" font-size="12" letter-spacing="1.6" fill="#7aa7ff">DISCUSS · ROUND BY ROUND</text>
+<text class="m" x="1194" y="312" text-anchor="end" font-size="11" fill="#9fb0d4">the invitees</text><circle cx="64" cy="470" r="9" fill="none" stroke="#86efac" stroke-width="1.5"/>
+<text class="t" x="64" y="474" text-anchor="middle" font-size="11" font-weight="700" fill="#86efac">3</text>
+<text class="m" x="82" y="474" font-size="12" letter-spacing="1.6" fill="#86efac">WRAP UP</text>
+<text class="m" x="1194" y="474" text-anchor="end" font-size="11" fill="#9fb0d4">the chair</text><path d="M310,210 L346,210" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/><path d="M940,372 L904,372" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/><path d="M606,210 L642,210" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/><path d="M644,372 L608,372" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/><path d="M902,210 L938,210" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/><path d="M348,372 L312,372" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/><path d="M310,534 L346,534" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/><path d="M606,534 L642,534" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/><path d="M1194,210 C1240,210 1240,372 1200,372" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/>
+<path d="M56,372 C10,372 10,534 50,534" stroke="#86efac" stroke-opacity="0.8" stroke-width="1.6" class="flow" marker-end="url(#m-done)" fill="none"/>
+<text class="t" x="34" y="457" text-anchor="middle" font-size="11" font-weight="700" fill="#86efac" transform="rotate(-90 34 453)">no</text><path d="M181,418 L181,440 L1069,440 L1069,422" stroke="#7aa7ff" stroke-opacity="0.8" stroke-width="1.6" class="flow" marker-end="url(#m-call)" fill="none"/>
+<rect x="563" y="429" width="124" height="22" rx="11" fill="#11183d" stroke="#7aa7ff" stroke-opacity="0.5"/>
+<text class="t" x="625" y="444" text-anchor="middle" font-size="11.5" font-weight="700" fill="#7aa7ff">yes · next round</text><g>
+  <rect class="anim hl" style="animation-delay:0.0s" x="54" y="166" width="254" height="88" rx="14" fill="none" stroke="#A371F7" stroke-width="3" filter="url(#soft)"/>
+  <rect x="56" y="168" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="56" y="182" width="3.5" height="56" rx="1.75" fill="#A371F7"/>
+  <text class="t" x="74" y="195" font-size="15" font-weight="700" fill="#eef3ff">Seat invitees</text>
+  <text class="m" x="290" y="194" text-anchor="end" font-size="11" fill="#9fb0d4">01</text>
+  <text class="m" x="74" y="218" font-size="11.5" fill="#b9c6e4">model chips · /invite</text>
+  <text class="m" x="74" y="235" font-size="11.5" fill="#b9c6e4">provider · model · character</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:1.2s" x="350" y="166" width="254" height="88" rx="14" fill="none" stroke="#A371F7" stroke-width="3" filter="url(#soft)"/>
+  <rect x="352" y="168" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="352" y="182" width="3.5" height="56" rx="1.75" fill="#A371F7"/>
+  <text class="t" x="370" y="195" font-size="15" font-weight="700" fill="#eef3ff">How it runs</text>
+  <text class="m" x="586" y="194" text-anchor="end" font-size="11" fill="#9fb0d4">02</text>
+  <text class="m" x="370" y="218" font-size="11.5" fill="#b9c6e4">rounds · length · order · chair</text>
+  <text class="m" x="370" y="235" font-size="11.5" fill="#b9c6e4">Floor waits · Auto runs on</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:2.4s" x="646" y="166" width="254" height="88" rx="14" fill="none" stroke="#A371F7" stroke-width="3" filter="url(#soft)"/>
+  <rect x="648" y="168" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="648" y="182" width="3.5" height="56" rx="1.75" fill="#A371F7"/>
+  <text class="t" x="666" y="195" font-size="15" font-weight="700" fill="#eef3ff">Add context</text>
+  <text class="m" x="882" y="194" text-anchor="end" font-size="11" fill="#9fb0d4">03</text>
+  <text class="m" x="666" y="218" font-size="11.5" fill="#b9c6e4">drop or paste files · /attach</text>
+  <text class="m" x="666" y="235" font-size="11.5" fill="#b9c6e4">shared folders, read-only</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:3.6s" x="942" y="166" width="254" height="88" rx="14" fill="none" stroke="#A371F7" stroke-width="3" filter="url(#soft)"/>
+  <rect x="944" y="168" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="944" y="182" width="3.5" height="56" rx="1.75" fill="#A371F7"/>
+  <text class="t" x="962" y="195" font-size="15" font-weight="700" fill="#eef3ff">Send the dilemma</text>
+  <text class="m" x="1178" y="194" text-anchor="end" font-size="11" fill="#9fb0d4">04</text>
+  <text class="m" x="962" y="218" font-size="11.5" fill="#b9c6e4">your first message</text>
+  <text class="m" x="962" y="235" font-size="11.5" fill="#b9c6e4">Enter starts round 1</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:4.8s" x="942" y="328" width="254" height="88" rx="14" fill="none" stroke="#7aa7ff" stroke-width="3" filter="url(#soft)"/>
+  <rect x="944" y="330" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="944" y="344" width="3.5" height="56" rx="1.75" fill="#7aa7ff"/>
+  <text class="t" x="962" y="357" font-size="15" font-weight="700" fill="#eef3ff">Round</text>
+  <text class="m" x="1178" y="356" text-anchor="end" font-size="11" fill="#9fb0d4">05</text>
+  <text class="m" x="962" y="380" font-size="11.5" fill="#b9c6e4">every invitee speaks once</text>
+  <text class="m" x="962" y="397" font-size="11.5" fill="#b9c6e4">in character · critical · brief</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:6.0s" x="646" y="328" width="254" height="88" rx="14" fill="none" stroke="#7aa7ff" stroke-width="3" filter="url(#soft)"/>
+  <rect x="648" y="330" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="648" y="344" width="3.5" height="56" rx="1.75" fill="#7aa7ff"/>
+  <text class="t" x="666" y="357" font-size="15" font-weight="700" fill="#eef3ff">Alignment map</text>
+  <text class="m" x="882" y="356" text-anchor="end" font-size="11" fill="#9fb0d4">06</text>
+  <text class="m" x="666" y="380" font-size="11.5" fill="#b9c6e4">the chair's model maps positions</text>
+  <text class="m" x="666" y="397" font-size="11.5" fill="#b9c6e4">a card in the chat</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:7.2s" x="350" y="328" width="254" height="88" rx="14" fill="none" stroke="#7aa7ff" stroke-width="3" filter="url(#soft)"/>
+  <rect x="352" y="330" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="352" y="344" width="3.5" height="56" rx="1.75" fill="#7aa7ff"/>
+  <text class="t" x="370" y="357" font-size="15" font-weight="700" fill="#eef3ff">Your floor</text>
+  <text class="m" x="586" y="356" text-anchor="end" font-size="11" fill="#9fb0d4">07</text>
+  <text class="m" x="370" y="380" font-size="11.5" fill="#b9c6e4">speak · @name asks one invitee</text>
+  <text class="m" x="370" y="397" font-size="11.5" fill="#b9c6e4">pause · stop · conclude any time</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:8.4s" x="54" y="328" width="254" height="88" rx="14" fill="none" stroke="#7aa7ff" stroke-width="3" filter="url(#soft)"/>
+  <rect x="56" y="330" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="56" y="344" width="3.5" height="56" rx="1.75" fill="#7aa7ff"/>
+  <text class="t" x="74" y="357" font-size="15" font-weight="700" fill="#eef3ff">Rounds left?</text>
+  <text class="m" x="290" y="356" text-anchor="end" font-size="11" fill="#9fb0d4">08</text>
+  <text class="m" x="74" y="380" font-size="11.5" fill="#b9c6e4">yes → the next round</text>
+  <text class="m" x="74" y="397" font-size="11.5" fill="#b9c6e4">no → wrap up</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:9.6s" x="54" y="490" width="254" height="88" rx="14" fill="none" stroke="#86efac" stroke-width="3" filter="url(#soft)"/>
+  <rect x="56" y="492" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="56" y="506" width="3.5" height="56" rx="1.75" fill="#86efac"/>
+  <text class="t" x="74" y="519" font-size="15" font-weight="700" fill="#eef3ff">Closing statements</text>
+  <text class="m" x="290" y="518" text-anchor="end" font-size="11" fill="#9fb0d4">09</text>
+  <text class="m" x="74" y="542" font-size="11.5" fill="#b9c6e4">a final recommendation</text>
+  <text class="m" x="74" y="559" font-size="11.5" fill="#b9c6e4">+ how confident they are</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:10.8s" x="350" y="490" width="254" height="88" rx="14" fill="none" stroke="#86efac" stroke-width="3" filter="url(#soft)"/>
+  <rect x="352" y="492" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="352" y="506" width="3.5" height="56" rx="1.75" fill="#86efac"/>
+  <text class="t" x="370" y="519" font-size="15" font-weight="700" fill="#eef3ff">Conclusion</text>
+  <text class="m" x="586" y="518" text-anchor="end" font-size="11" fill="#9fb0d4">10</text>
+  <text class="m" x="370" y="542" font-size="11.5" fill="#b9c6e4">written by the chair</text>
+  <text class="m" x="370" y="559" font-size="11.5" fill="#b9c6e4">decision · why · risks · next steps</text>
+</g><g>
+  <rect class="anim hl" style="animation-delay:12.0s" x="646" y="490" width="254" height="88" rx="14" fill="none" stroke="#86efac" stroke-width="3" filter="url(#soft)"/>
+  <rect x="648" y="492" width="250" height="84" rx="12" fill="#0f1b3d" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="648" y="506" width="3.5" height="56" rx="1.75" fill="#86efac"/>
+  <text class="t" x="666" y="519" font-size="15" font-weight="700" fill="#eef3ff">Final alignment</text>
+  <text class="m" x="882" y="518" text-anchor="end" font-size="11" fill="#9fb0d4">11</text>
+  <text class="m" x="666" y="542" font-size="11.5" fill="#b9c6e4">agreement with the decision</text>
+  <text class="m" x="666" y="559" font-size="11.5" fill="#b9c6e4">how positions moved</text>
+</g><rect x="944" y="492" width="250" height="166" rx="12" fill="#fff" fill-opacity="0.035" stroke="#fff" stroke-opacity="0.12"/>
+<text class="m" x="962" y="518" font-size="11" letter-spacing="1.6" fill="#5eead4">IN EVERY MEETING</text><path d="M962,540 l4,4 l8,-9" stroke="#86efac" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text class="t" x="984" y="544" font-size="12.5" fill="#dbe4ff">Invitees read, never write</text><path d="M962,564 l4,4 l8,-9" stroke="#86efac" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text class="t" x="984" y="568" font-size="12.5" fill="#dbe4ff">Your own sign-ins, no API keys</text><path d="M962,588 l4,4 l8,-9" stroke="#86efac" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text class="t" x="984" y="592" font-size="12.5" fill="#dbe4ff">Every turn rereads the record</text><path d="M962,612 l4,4 l8,-9" stroke="#86efac" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text class="t" x="984" y="616" font-size="12.5" fill="#dbe4ff">Writing again reopens it</text><path d="M962,636 l4,4 l8,-9" stroke="#86efac" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text class="t" x="984" y="640" font-size="12.5" fill="#dbe4ff">Minutes export to Markdown</text>
+</svg>

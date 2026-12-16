@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="herot herod">
+<title id="herot">Dilemma</title>
+<desc id="herod">Dilemma: put a hard question to a room of AI models from Claude Code, Codex, Antigravity and Copilot; they argue it out round by round, with you at the table, and leave you with a decision.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#070b19"/><stop offset="0.6" stop-color="#0d1535"/><stop offset="1" stop-color="#1a1f55"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="0.88" cy="0.08" r="0.62">
+    <stop offset="0" stop-color="#8b5cf6" stop-opacity="0.24"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glow2" cx="0.05" cy="1" r="0.5">
+    <stop offset="0" stop-color="#3b82f6" stop-opacity="0.14"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/>
+  </radialGradient>
+  <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+    <path d="M32 0H0V32" fill="none" stroke="#fff" stroke-opacity="0.03"/>
+  </pattern>
+  <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+  <marker id="m-call" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c9d6ff"/></marker><marker id="m-ret" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8ea2c9"/></marker><marker id="m-you" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A371F7"/></marker><marker id="m-done" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#86efac"/></marker><marker id="m-flow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a9b8e0"/></marker>
+  <linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cbbcff"/></linearGradient>
+  <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ebe6ff"/></linearGradient>
+  <radialGradient id="table" cx="0.5" cy="0.35" r="0.7"><stop offset="0" stop-color="#22265e"/><stop offset="1" stop-color="#11163a"/></radialGradient>
+  <filter id="tileShadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter>
+  <style>
+    .t { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .flow { stroke-dasharray: 5 9; animation: flow 1.8s linear infinite; }
+    @keyframes flow { to { stroke-dashoffset: -28; } }
+    .breathe { animation: breathe 3s ease-in-out infinite; }
+    @keyframes breathe { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
+    .spin { animation: spin 40s linear infinite; transform-origin: 968px 212px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .turn { opacity: 0; animation: turn 11s linear infinite; }
+    @keyframes turn { 0% { opacity: 0; } 3% { opacity: 1; } 17% { opacity: 1; } 20% { opacity: 0; } 100% { opacity: 0; } }
+    .ping { animation: ping 1.1s ease-out infinite; }
+    @keyframes ping { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(1.9); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .flow, .breathe, .anim, .anim * { animation: none !important; }
+      .packet { display: none; }
+    }
+  </style>
+</defs>
+<rect width="1280" height="420" rx="24" fill="url(#bg)"/>
+<rect width="1280" height="420" rx="24" fill="url(#grid)"/>
+<rect width="1280" height="420" rx="24" fill="url(#glow)"/>
+<rect width="1280" height="420" rx="24" fill="url(#glow2)"/>
+<rect x="0.5" y="0.5" width="1279" height="419" rx="23.5" fill="none" stroke="#fff" stroke-opacity="0.08"/>
+<rect x="72" y="62" width="272" height="32" rx="16" fill="#fff" fill-opacity="0.06" stroke="#fff" stroke-opacity="0.14"/>
+<circle class="breathe" cx="92" cy="78" r="4.5" fill="#5eead4"/>
+<text class="t" x="104" y="83" font-size="12.5" font-weight="600" fill="#dbe4ff">VS Code extension · No API keys</text><rect x="76" y="122" width="96" height="96" rx="24" fill="#8b5cf6" opacity="0.45" filter="url(#tileShadow)"/>
+<rect x="72" y="114" width="96" height="96" rx="24" fill="url(#tile)"/>
+<rect x="72.5" y="114.5" width="95" height="95" rx="23.5" fill="none" stroke="#fff" stroke-opacity="0.6"/>
+<svg x="88" y="130" width="64" height="64" viewBox="239.5 239.5 440 440">
+  <circle cx="448.5" cy="470.5" r="130" fill="#1d1c4a"/>
+  <g fill="none" stroke="#1d1c4a" stroke-width="15.5">
+    <circle cx="606.5" cy="312.5" r="65.25"/><circle cx="317.5" cy="340" r="26.25"/>
+    <circle cx="299.5" cy="619.5" r="52.25"/><circle cx="588.5" cy="610.5" r="39.25"/>
+  </g></svg>
+<text class="t" x="190" y="194" font-size="86" font-weight="800" letter-spacing="-2.8" fill="url(#word)">Dilemma</text>
+<text class="t" x="72" y="258" font-size="22" font-weight="600" fill="#dbe4ff">Put a hard question to a room of AI models —</text>
+<text class="t" x="72" y="288" font-size="22" font-weight="600" fill="#dbe4ff">they argue it out and leave you with a decision.</text><rect x="72" y="320" width="186" height="34" rx="9" fill="#7aa7ff" fill-opacity="0.12" stroke="#7aa7ff" stroke-opacity="0.45"/>
+<text class="t" x="165" y="342" text-anchor="middle" font-size="13.5" font-weight="600" fill="#7aa7ff">Round-table meetings</text><rect x="270" y="320" width="140" height="34" rx="9" fill="#5eead4" fill-opacity="0.12" stroke="#5eead4" stroke-opacity="0.45"/>
+<text class="t" x="340" y="342" text-anchor="middle" font-size="13.5" font-weight="600" fill="#5eead4">Alignment maps</text><rect x="422" y="320" width="163" height="34" rx="9" fill="#fbbf24" fill-opacity="0.12" stroke="#fbbf24" stroke-opacity="0.45"/>
+<text class="t" x="503.5" y="342" text-anchor="middle" font-size="13.5" font-weight="600" fill="#fbbf24">Your own sign-ins</text><circle class="spin" cx="968" cy="212" r="186" fill="none" stroke="#fff" stroke-opacity="0.09" stroke-dasharray="2 10"/>
+<circle cx="968" cy="212" r="150" fill="none" stroke="#fff" stroke-opacity="0.07"/><path d="M968,88 L968,134" stroke="#fff" stroke-opacity="0.1" stroke-width="1.2"/><path d="M1085.9,173.7 L1042.2,187.9" stroke="#fff" stroke-opacity="0.1" stroke-width="1.2"/><path d="M1040.9,312.3 L1013.8,275.1" stroke="#fff" stroke-opacity="0.1" stroke-width="1.2"/><path d="M895.1,312.3 L922.2,275.1" stroke="#fff" stroke-opacity="0.1" stroke-width="1.2"/><path d="M850.1,173.7 L893.8,187.9" stroke="#fff" stroke-opacity="0.1" stroke-width="1.2"/><circle cx="968" cy="212" r="76" fill="url(#table)" stroke="#fff" stroke-opacity="0.16"/>
+<circle cx="968" cy="212" r="76" fill="none" stroke="#b4a3ff" stroke-opacity="0.35" class="breathe"/>
+<text class="m" x="968" y="194" text-anchor="middle" font-size="10" letter-spacing="1.8" fill="#b4a3ff">THE DILEMMA</text>
+<text class="t" x="968" y="216" text-anchor="middle" font-size="14.5" font-weight="700" fill="#eef3ff">Ship now, or</text>
+<text class="t" x="968" y="235" text-anchor="middle" font-size="14.5" font-weight="700" fill="#eef3ff">rewrite first?</text>
+<text class="m" x="968" y="256" text-anchor="middle" font-size="9.5" fill="#9fb0d4">round 2 of 3</text><g class="anim turn" style="animation-delay:0.0s">
+  <path d="M968,88 L968,134" stroke="#D97757" stroke-width="2.4" stroke-linecap="round" class="flow"/>
+  <circle cx="968" cy="62" r="24" fill="#D97757" class="ping" style="transform-origin:968px 62px"/>
+</g>
+<circle cx="968" cy="62" r="24" fill="#D97757"/>
+<circle cx="968" cy="62" r="24" fill="none" stroke="#fff" stroke-opacity="0.35"/>
+<text class="t" x="968" y="66.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">CL</text><text class="t" x="1002" y="60" text-anchor="start" font-size="13.5" font-weight="700" fill="#eef3ff">Claude</text>
+<text class="m" x="1002" y="76" text-anchor="start" font-size="10.5" fill="#9fb0d4">The Skeptic</text>
+<g class="anim turn" style="animation-delay:0.0s"><text class="m" x="1002" y="91" text-anchor="start" font-size="10" fill="#D97757">● speaking</text></g><g class="anim turn" style="animation-delay:2.2s">
+  <path d="M1085.9,173.7 L1042.2,187.9" stroke="#10A37F" stroke-width="2.4" stroke-linecap="round" class="flow"/>
+  <circle cx="1110.7" cy="165.6" r="24" fill="#10A37F" class="ping" style="transform-origin:1110.7px 165.6px"/>
+</g>
+<circle cx="1110.7" cy="165.6" r="24" fill="#10A37F"/>
+<circle cx="1110.7" cy="165.6" r="24" fill="none" stroke="#fff" stroke-opacity="0.35"/>
+<text class="t" x="1110.7" y="170.1" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">CX</text><text class="t" x="1144.7" y="163.6" text-anchor="start" font-size="13.5" font-weight="700" fill="#eef3ff">Codex</text>
+<text class="m" x="1144.7" y="179.6" text-anchor="start" font-size="10.5" fill="#9fb0d4">Pragmatic Engineer</text>
+<g class="anim turn" style="animation-delay:2.2s"><text class="m" x="1144.7" y="194.6" text-anchor="start" font-size="10" fill="#10A37F">● speaking</text></g><g class="anim turn" style="animation-delay:4.4s">
+  <path d="M1040.9,312.3 L1013.8,275.1" stroke="#4285F4" stroke-width="2.4" stroke-linecap="round" class="flow"/>
+  <circle cx="1056.2" cy="333.4" r="24" fill="#4285F4" class="ping" style="transform-origin:1056.2px 333.4px"/>
+</g>
+<circle cx="1056.2" cy="333.4" r="24" fill="#4285F4"/>
+<circle cx="1056.2" cy="333.4" r="24" fill="none" stroke="#fff" stroke-opacity="0.35"/>
+<text class="t" x="1056.2" y="337.9" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">AG</text><text class="t" x="1090.2" y="331.4" text-anchor="start" font-size="13.5" font-weight="700" fill="#eef3ff">Antigravity</text>
+<text class="m" x="1090.2" y="347.4" text-anchor="start" font-size="10.5" fill="#9fb0d4">Visionary</text>
+<g class="anim turn" style="animation-delay:4.4s"><text class="m" x="1090.2" y="362.4" text-anchor="start" font-size="10" fill="#4285F4">● speaking</text></g><g class="anim turn" style="animation-delay:6.6s">
+  <path d="M895.1,312.3 L922.2,275.1" stroke="#2BB3C0" stroke-width="2.4" stroke-linecap="round" class="flow"/>
+  <circle cx="879.8" cy="333.4" r="24" fill="#2BB3C0" class="ping" style="transform-origin:879.8px 333.4px"/>
+</g>
+<circle cx="879.8" cy="333.4" r="24" fill="#2BB3C0"/>
+<circle cx="879.8" cy="333.4" r="24" fill="none" stroke="#fff" stroke-opacity="0.35"/>
+<text class="t" x="879.8" y="337.9" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">CP</text><text class="t" x="845.8" y="331.4" text-anchor="end" font-size="13.5" font-weight="700" fill="#eef3ff">Copilot</text>
+<text class="m" x="845.8" y="347.4" text-anchor="end" font-size="10.5" fill="#9fb0d4">Risk Officer</text>
+<g class="anim turn" style="animation-delay:6.6s"><text class="m" x="845.8" y="362.4" text-anchor="end" font-size="10" fill="#2BB3C0">● speaking</text></g><g class="anim turn" style="animation-delay:8.8s">
+  <path d="M850.1,173.7 L893.8,187.9" stroke="#A371F7" stroke-width="2.4" stroke-linecap="round" class="flow"/>
+  <circle cx="825.3" cy="165.6" r="24" fill="#A371F7" class="ping" style="transform-origin:825.3px 165.6px"/>
+</g>
+<circle cx="825.3" cy="165.6" r="24" fill="#A371F7"/>
+<circle cx="825.3" cy="165.6" r="24" fill="none" stroke="#fff" stroke-opacity="0.35"/>
+<text class="t" x="825.3" y="170.1" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">You</text><text class="t" x="791.3" y="163.6" text-anchor="end" font-size="13.5" font-weight="700" fill="#eef3ff">You</text>
+<text class="m" x="791.3" y="179.6" text-anchor="end" font-size="10.5" fill="#9fb0d4">Host</text>
+<g class="anim turn" style="animation-delay:8.8s"><text class="m" x="791.3" y="194.6" text-anchor="end" font-size="10" fill="#A371F7">● speaking</text></g>
+</svg>

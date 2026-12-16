@@ -819,13 +819,6 @@ body.drafting .chat-head {
   color: var(--error);
   text-decoration: line-through;
 }
-.seat-chip.add {
-  color: var(--muted);
-}
-.seat-chip.add .icon {
-  width: 14px;
-  height: 14px;
-}
 .send {
   display: inline-flex;
   align-items: center;

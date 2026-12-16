@@ -3,6 +3,8 @@ node_modules/**
 src/**
 webview/**
 scripts/**
+assets/**
+README.md
 out/**
 dist-vsix/**
 media/logo.png

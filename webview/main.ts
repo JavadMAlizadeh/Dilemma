@@ -1202,20 +1202,8 @@ function renderToolbar(): void {
       },
       icon('slash'),
     ),
-    toolIcon('invitees', 'users', 'Invitees', undefined),
-    h(
-      'div',
-      { class: 'seats' },
-      ...ais.map(seatChip),
-      isDraft() && ais.length < MAX_INVITEES
-        ? h(
-            'button',
-            { class: 'seat-chip add', title: 'Invite another', onclick: () => openPop('invitees', 'add') },
-            icon('plus'),
-            h('span', { class: 'seat-model' }, ais.length ? 'Invite' : 'Invite someone'),
-          )
-        : null,
-    ),
+    toolIcon('invitees', 'users', ais.length < MAX_INVITEES && isDraft() ? 'Invitees: see, change or invite' : 'Invitees', undefined),
+    ...(ais.length ? [h('div', { class: 'seats' }, ...ais.map(seatChip))] : []),
   );
   const auto = !m.settings.pauseAfterRound;
   const text = els.ta.value.trim();
@@ -1223,12 +1211,6 @@ function renderToolbar(): void {
   const stopMode = running && !text && !outgoing.length;
   const canSend = isDraft() ? !!text || !!m.agenda.trim() : !!text || outgoing.length > 0;
   els.right.replaceChildren(
-    h(
-      'button',
-      { class: 'tool text', title: 'Discussion rounds (click for the meeting settings)', onclick: () => togglePop('settings') },
-      icon('refresh'),
-      h('span', null, `${m.settings.rounds} round${m.settings.rounds === 1 ? '' : 's'}`),
-    ),
     h(
       'button',
       {
@@ -1458,16 +1440,17 @@ function filesPop(): HTMLElement[] {
   const m = meeting!;
   const draft = isDraft();
   const fileList = draft ? m.attachments : outgoing;
-  return popShell(
-    'Attachments and folders',
-    'clip',
-    'Attached text is shown to every invitee. In a shared folder, invitees open and search any file themselves, read-only.',
+  const body = h(
+    'div',
+    { class: 'pop-body' },
     h(
       'div',
       { class: 'pop-actions' },
       button('Attach files…', 'clip', () => post({ type: 'attachFiles' }), { small: true }),
       button('Add folder…', 'folder', () => post({ type: 'addFolders' }), { small: true, title: 'Let every invitee open and search a folder (read-only)' }),
       button('Editor selection', 'selection', () => post({ type: 'attachSelection' }), { small: true }),
+      h('span', { class: 'grow' }),
+      button('', 'x', closePop, { kind: 'ghost', title: 'Close (Esc)' }),
     ),
     h('div', { class: 'pop-section' }, h('div', { class: 'mini-label' }, draft ? 'Attached' : 'With your next remark'),
       fileList.length
@@ -1490,6 +1473,7 @@ function filesPop(): HTMLElement[] {
         : h('p', { class: 'muted small' }, 'None. Add a folder to let invitees read its files.'),
     ),
   );
+  return [body];
 }
 
 // ---------------------------------------------------------------- invitees
@@ -2069,7 +2053,7 @@ function welcome(): HTMLElement {
     h(
       'ul',
       { class: 'tips' },
-      h('li', null, icon('users'), h('span', null, h('strong', null, 'Invitees'), ' sit in the bottom row. Click one to change its model or character; ', h('strong', null, '+ Invite'), ' seats another.')),
+      h('li', null, icon('users'), h('span', null, h('strong', null, 'Invitees'), ' sit in the bottom row. Click one to change its model or character; the invitees icon seats another.')),
       h('li', null, icon('sliders'), h('span', null, 'One icon per section: ', h('strong', null, 'attachments'), ', ', h('strong', null, 'invitees'), ', ', h('strong', null, 'how the meeting runs'), ' and ', h('strong', null, 'providers'), '.')),
       h('li', null, icon('slash'), h('span', null, 'Type ', h('code', null, '/'), ' for commands: ', h('code', null, '/invite codex'), ', ', h('code', null, '/rounds 4'), ', ', h('code', null, '/length brief'), ', ', h('code', null, '/help'), '.')),
       h('li', null, icon('clip'), h('span', null, 'Drop or paste files on the box to attach them. Long pasted text becomes an attachment.')),

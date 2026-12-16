@@ -6,6 +6,10 @@
   "publisher": "dilemma",
   "license": "UNLICENSED",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JavadMAlizadeh/Dilemma.git"
+  },
   "engines": {
     "vscode": "^1.95.0"
   },
@@ -340,7 +344,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc -p . && tsc -p webview",
     "vscode:prepublish": "node esbuild.mjs --production",
-    "package": "npm run typecheck && vsce package --no-dependencies --skip-license --allow-missing-repository --out dist-vsix/",
+    "package": "npm run typecheck && node scripts/readme-vsix.mjs && vsce package --no-dependencies --skip-license --readme-path out/README.md --out dist-vsix/",
     "test": "node esbuild.mjs && node out/engine-test.js",
     "smoke": "node esbuild.mjs && node out/smoke.js",
     "preview": "node esbuild.mjs && node scripts/harness.mjs"

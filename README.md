@@ -1,10 +1,36 @@
-# Dilemma
+<div align="center">
 
-Dilemma is a VS Code extension for holding meetings with AI models. You put a question on the table, invite models from Claude Code, Codex and Antigravity (and GitHub Copilot or any command-line tool you add), and give each one a character. They argue it out critically, round by round, and you take part as one of the invitees. The meeting ends with a written conclusion: the decision, why, where people disagreed, risks, next steps and everyone's final position. An Alignment view charts how far the members' thinking overlaps in each round and at the end.
+<img src="assets/dilemma-hero.svg" alt="Dilemma: put a hard question to a room of AI models; they argue it out round by round and leave you with a decision" width="100%" />
+
+<br />
+
+<p>
+  <img alt="VS Code 1.95+" src="https://img.shields.io/badge/VS%20Code-1.95%2B-0d1838?style=flat-square&logo=visualstudiocode&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-0d1838?style=flat-square&logo=typescript&logoColor=white" />
+  <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-0d1838?style=flat-square&logo=anthropic&logoColor=white" />
+  <img alt="Codex" src="https://img.shields.io/badge/Codex-0d1838?style=flat-square&logo=openai&logoColor=white" />
+  <img alt="Antigravity" src="https://img.shields.io/badge/Antigravity-0d1838?style=flat-square&logo=googlegemini&logoColor=white" />
+  <img alt="No API keys" src="https://img.shields.io/badge/API%20keys-none-14b8a6?style=flat-square&labelColor=0d1838" />
+</p>
+
+<p>
+  <a href="#requirements"><b>Requirements</b></a> ·
+  <a href="#install"><b>Install</b></a> ·
+  <a href="#meeting"><b>Holding a meeting</b></a> ·
+  <a href="#alignment"><b>Alignment</b></a> ·
+  <a href="#how-it-works"><b>How it works</b></a> ·
+  <a href="#settings"><b>Settings</b></a>
+</p>
+
+</div>
+
+---
+
+Dilemma is a VS Code extension for holding meetings with AI models. You put a question on the table, invite models from Claude Code, Codex and Antigravity (and GitHub Copilot or any command-line tool you add), and give each one a character. They argue it out critically, round by round, and you take part as one of the invitees. The meeting ends with a written conclusion: the decision, why, where people disagreed, risks, next steps and everyone's final position. Alignment cards in the chat chart how far the members' thinking overlaps in each round and at the end.
 
 Each invitee runs on the CLI of a coding agent you already use and are signed in to. Dilemma needs no API keys of its own.
 
-## Requirements
+## <a name="requirements" href="#requirements"><img src="assets/icons/requirements.svg" width="28" height="28" alt="" align="absmiddle" /></a> Requirements
 
 - VS Code 1.95 or later.
 - At least one of these, installed and signed in:
@@ -17,11 +43,11 @@ Each invitee runs on the CLI of a coding agent you already use and are signed in
 
 If a CLI lives somewhere else, set its path in the settings (see below). Run **Dilemma: Check Providers** to see what Dilemma found.
 
-### Signing in and out
+### <a name="signing-in" href="#signing-in"><img src="assets/icons/providers.svg" width="24" height="24" alt="" align="absmiddle" /></a> Signing in and out
 
 Dilemma checks whether each CLI is signed in whenever the view opens or VS Code regains focus, and treats a signed-out provider as unavailable. Open the **Providers** window (the plug icon in the composer, or `/providers`) and click a provider to sign in (a terminal runs `claude auth login`, `codex login` or `agy login`; Dilemma notices when it's done) or to sign out (`claude auth logout`, `codex logout`, `agy logout`). The CLIs share their sign-in with their VS Code extensions, so signing out in one signs out the other.
 
-### Adding providers
+### <a name="adding-providers" href="#adding-providers"><img src="assets/icons/providers.svg" width="24" height="24" alt="" align="absmiddle" /></a> Adding providers
 
 **Add provider** in the Providers window (or **Dilemma: Add Provider…**) adds a brand:
 
@@ -30,7 +56,7 @@ Dilemma checks whether each CLI is signed in whenever the view opens or VS Code 
 
 Added providers are kept in the `dilemma.customProviders` setting. The × on any provider removes it from Dilemma, the built-in ones included (they are listed in `dilemma.hiddenProviders`); **Add provider** brings a built-in one back.
 
-## Install
+## <a name="install" href="#install"><img src="assets/icons/install.svg" width="28" height="28" alt="" align="absmiddle" /></a> Install
 
 From a packaged build:
 
@@ -44,13 +70,17 @@ Then reload the VS Code window. If the `code` command isn't on your `PATH`, use 
 
 To run from source, open this folder in VS Code and press F5 (**Run Dilemma**).
 
-## Holding a meeting
+## <a name="meeting" href="#meeting"><img src="assets/icons/meeting.svg" width="28" height="28" alt="" align="absmiddle" /></a> Holding a meeting
 
 The Dilemma view is one chat, in the style of Claude Code. It starts in the Activity Bar; drag it into the secondary sidebar to keep it beside Claude Code, Codex and Antigravity. **+** at the top of the view starts a new meeting and the clock opens **History**. You can also select text in an editor and choose **Discuss Selection in a Meeting**; the selection is attached.
 
+<p align="center">
+  <img src="assets/meeting-flow.svg" alt="How a meeting runs, in three phases. Set up in the composer: seat invitees, choose how it runs, add files and folders, then send the dilemma. Discuss round by round: every invitee speaks, the chair's model maps the alignment, and you take the floor; more rounds loop back. Wrap up: closing statements, the conclusion and the final alignment." width="100%" />
+</p>
+
 There is no setup form: everything happens in the composer at the bottom.
 
-1. **Seat your invitees.** They sit in the composer's bottom row as chips showing their model and effort, for example "● Opus 5.5 High". **+ Invite** seats another; click a chip to change its provider, model, effort, name, role, character (one of the presets or your own) and color. The same brand can sit at the table several times, on different models, up to 8 invitees. New invitees are named after their seat, such as "Claude - Opus 5.5"; the name follows the model until you type your own.
+1. **Seat your invitees.** They sit in the composer's bottom row as chips showing their model and effort, for example "● Opus 5.5 High". The 👥 icon opens the Invitees window, where **Invite another** seats someone new; click a chip to change its provider, model, effort, name, role, character (one of the presets or your own) and color. The same brand can sit at the table several times, on different models, up to 8 invitees. New invitees are named after their seat, such as "Claude - Opus 5.5"; the name follows the model until you type your own.
 2. **Write the dilemma and press Enter.** What you send first becomes the question on the table, and the meeting starts. Be specific: the options, the constraints and what a good outcome looks like. If something is missing (nobody is invited, say), Dilemma tells you in the chat and offers a fix; the dilemma stays and **Start meeting** (or `/start`) starts it later.
 
 Each section of the old setup has one icon in the bottom row, which opens its window:
@@ -62,11 +92,11 @@ Each section of the old setup has one icon in the bottom row, which opens its wi
 | ⚙ | **How the meeting runs** | Discussion rounds, answer length (brief, standard, detailed), speaking order, who writes the conclusion, the floor after each round, closing statements, alignment maps, reading this workspace, the title and the background. |
 | 🔌 | **Providers** | Sign in or out, remove a provider, **Add provider**, **Re-check**. |
 
-Next to the icons, **3 rounds** opens the meeting settings and **Floor / Auto** switches between waiting for you after each round and running to the conclusion on its own.
+Next to the icons, **Floor / Auto** switches between waiting for you after each round and running to the conclusion on its own.
 
 You can also drop files on the composer or paste them. Long pasted text becomes an attachment ("Pasted text #1"), as in Claude Code.
 
-### Slash commands
+### <a name="slash-commands" href="#slash-commands"><img src="assets/icons/commands.svg" width="24" height="24" alt="" align="absmiddle" /></a> Slash commands
 
 Type `/` for the command menu. It completes command names, then each argument (providers, models, invitees, presets, levels). Invitees can be named in full, in part, or by number (`/model 2 sonnet`).
 
@@ -86,7 +116,7 @@ Type `/` for the command menu. It completes command names, then each argument (p
 
 Up and Down in an empty composer walk through what you sent.
 
-### In the meeting
+### <a name="in-the-meeting" href="#in-the-meeting"><img src="assets/icons/room.svg" width="24" height="24" alt="" align="absmiddle" /></a> In the meeting
 
 - Speak at any time. A remark you send while someone is talking is queued above the composer and heard as soon as they finish. Files you attach go with your remark, and every invitee sees them from then on.
 - Write `@name` to put a question to one invitee; they answer next, in place of their regular turn that round. With seat names, `@Opus 5.5` or the full name works, and `@Claude` asks every Claude invitee. Clicking an invitee's chip opens their card, where **Give the floor** lets them speak next.
@@ -97,9 +127,13 @@ Up and Down in an empty composer walk through what you sent.
 - Writing after the conclusion reopens the meeting for an extra round.
 - **Export minutes** (or `/export`) saves the meeting as Markdown: the dilemma, the participants and their models, the conclusion, the alignment and the full transcript.
 
-### Alignment
+### <a name="alignment" href="#alignment"><img src="assets/icons/alignment.svg" width="24" height="24" alt="" align="absmiddle" /></a> Alignment
 
 Alignment is part of the chat. After each round, a card shows where everyone stands:
+
+<p align="center">
+  <img src="assets/alignment.svg" alt="Alignment over a meeting: after each round the chair's model places every member on a position. Antigravity starts on Rust now while Claude and Codex hold TypeScript now; round by round they meet on TypeScript with the Rust hot path later, and consensus rises from 41 to 65, 72 and 88." width="100%" />
+</p>
 
 - **Consensus**: the mean agreement between every pair of members, 0–100, with the change since the last map.
 - **Positions**: each position and who holds it, with their confidence. *moved* marks a member who changed position.
@@ -111,9 +145,17 @@ Hover over or focus a member, a cell or a point for their own words. Maps are ma
 
 A meeting keeps running while the view shows another one.
 
-## How it works
+## <a name="how-it-works" href="#how-it-works"><img src="assets/icons/architecture.svg" width="28" height="28" alt="" align="absmiddle" /></a> How it works
 
 Each turn starts the speaking invitee's CLI in headless mode. Its system prompt carries the character and the rules of the meeting, and its prompt carries the dilemma, the background, the attachments, the transcript so far and what is expected of the invitee now. The CLI sends that to the provider using your existing sign-in, so usage counts against your Claude, ChatGPT or Google plan, as it would in the agent's own chat. Turns are stateless: every invitee rereads the transcript each time, so they all work from the same record.
+
+<p align="center">
+  <img src="assets/architecture.svg" alt="Where a meeting runs: inside VS Code the Dilemma view talks to the extension host, which keeps meetings as JSON, shares folders read-only and reaches VS Code models. Turns run on agent CLIs in headless, read-only modes (Claude Code, Codex, Antigravity or any CLI) with your existing sign-in." width="100%" />
+</p>
+
+<p align="center">
+  <img src="assets/turn.svg" alt="One turn as a sequence: you ask an invitee, the view sends the remark and files to the meeting engine, which queues the invitee and starts its agent CLI with the character, rules, dilemma, files and transcript. The CLI calls your account, streams the answer back live into the chat, and after the round the chair's model maps the alignment into a card." width="100%" />
+</p>
 
 Invitees are meant to talk, not act:
 
@@ -134,7 +176,7 @@ Meetings are saved as JSON files in VS Code's global storage for the extension. 
 
 If `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set in your environment (for example exported from `~/.zshrc`, which VS Code loads on macOS), the Claude CLI uses that key instead of your Claude Code login. Dilemma removes both variables for Claude turns, so meetings use your login. To use the key instead, turn off `dilemma.claude.useLogin`.
 
-## Settings
+## <a name="settings" href="#settings"><img src="assets/icons/settings.svg" width="28" height="28" alt="" align="absmiddle" /></a> Settings
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -158,7 +200,7 @@ The path settings are machine-specific and never sync between computers.
 
 Model lists come from each provider: Claude Code's aliases and current model ids, the models Codex lists in `~/.codex/models_cache.json`, and the output of `agy models`.
 
-## Troubleshooting
+## <a name="troubleshooting" href="#troubleshooting"><img src="assets/icons/troubleshooting.svg" width="28" height="28" alt="" align="absmiddle" /></a> Troubleshooting
 
 - **A provider shows as not found.** Run **Dilemma: Check Providers**. Set the CLI's path in the settings if it's installed somewhere unusual.
 - **A turn fails.** Use the invitee's test button on the setup screen, then open **Dilemma: Show Log** to see the command's output. Signing in again through the provider's own extension or CLI fixes most authentication errors.
@@ -166,7 +208,7 @@ Model lists come from each provider: Claude Code's aliases and current model ids
 - **Codex answers appear all at once.** Codex doesn't stream text in headless mode, so its answers arrive whole. Claude and Antigravity stream as they write.
 - **Long meetings.** When the transcript exceeds `dilemma.maxTranscriptChars`, invitees see the newest remarks and a note that earlier ones were left out.
 
-## Development
+## <a name="development" href="#development"><img src="assets/icons/development.svg" width="28" height="28" alt="" align="absmiddle" /></a> Development
 
 ```sh
 npm install
