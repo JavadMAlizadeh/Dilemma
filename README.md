@@ -14,12 +14,12 @@
 </p>
 
 <p>
-  <a href="#requirements"><b>Requirements</b></a> ·
-  <a href="#install"><b>Install</b></a> ·
-  <a href="#meeting"><b>Holding a meeting</b></a> ·
-  <a href="#alignment"><b>Alignment</b></a> ·
-  <a href="#how-it-works"><b>How it works</b></a> ·
-  <a href="#settings"><b>Settings</b></a>
+  <a href="#requirements"><img src="assets/nav/requirements.svg" height="36" alt="Requirements" /></a>
+  <a href="#install"><img src="assets/nav/install.svg" height="36" alt="Install" /></a>
+  <a href="#meeting"><img src="assets/nav/meeting.svg" height="36" alt="Holding a meeting" /></a>
+  <a href="#alignment"><img src="assets/nav/alignment.svg" height="36" alt="Alignment" /></a>
+  <a href="#how-it-works"><img src="assets/nav/architecture.svg" height="36" alt="How it works" /></a>
+  <a href="#settings"><img src="assets/nav/settings.svg" height="36" alt="Settings" /></a>
 </p>
 
 </div>

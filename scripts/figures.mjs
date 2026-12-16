@@ -620,9 +620,34 @@ function iconTile(name) {
 `;
 }
 
+// ============================================================ navigation buttons
+
+/** README navigation, as buttons: GitHub strips CSS, so each is an SVG inside a link. */
+// [icon, label, width of the label in semibold 13.5px system sans, measured in Chrome]
+const NAV = [
+  ['requirements', 'Requirements', 90.8],
+  ['install', 'Install', 39.7],
+  ['meeting', 'Holding a meeting', 118.7],
+  ['alignment', 'Alignment', 66.8],
+  ['architecture', 'How it works', 84],
+  ['settings', 'Settings', 54.7],
+];
+
+function navButton(icon, label, tw) {
+  const h = 36;
+  const w = Math.round(16 + 16 + 8 + tw + 18);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}">
+  <rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="${(h - 1) / 2}" fill="${C.bg}" stroke="${C.ink}" stroke-opacity="0.12"/>
+  <g transform="translate(16 10) scale(0.6667)" fill="none" stroke="${C.ink}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${GLYPHS[icon]}</g>
+  <text x="40" y="22.6" font-family="${SANS}" font-size="13.5" font-weight="600" fill="${C.ink}">${esc(label)}</text>
+</svg>
+`;
+}
+
 // ============================================================ write
 
 mkdirSync('assets/icons', { recursive: true });
+mkdirSync('assets/nav', { recursive: true });
 const out = {
   'assets/dilemma-hero.svg': hero(),
   'assets/meeting-flow.svg': meetingFlow(),
@@ -631,5 +656,6 @@ const out = {
   'assets/architecture.svg': architecture(),
 };
 for (const name of Object.keys(GLYPHS)) out[`assets/icons/${name}.svg`] = iconTile(name);
+for (const [icon, label, tw] of NAV) out[`assets/nav/${icon}.svg`] = navButton(icon, label, tw);
 for (const [file, svg] of Object.entries(out)) writeFileSync(file, svg);
 console.log(`wrote ${Object.keys(out).length} files:`, Object.keys(out).join(', '));
