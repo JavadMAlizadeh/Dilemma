@@ -12,7 +12,7 @@
 - Rounds, answer length, order, chair, the floor and folders can be changed while the meeting runs.
 - Alignment is in the chat: a card after each round, and after the conclusion the agreement with the decision and how the meeting evolved. The separate Alignment view is gone.
 - Mute an invitee for as many rounds as you like: they sit out the rounds and closing statements until you unmute them, but still answer @mentions. Use the speaker icon on their card, or `/mute` and `/unmute`.
-- **Meetings** (the clock icon or `/history`) fills the view with every meeting: short titles, status and when each last changed, with search, **New meeting**, and **Select** to delete several at once. A meeting opened from it has a **← Meetings** link back.
+- **Meetings** (the clock icon or `/history`) fills the view with every meeting: short titles, status and when each last changed, with search and **Select** to delete several at once. A meeting opened from it has a **← Meetings** link back.
 - The line above the composer while someone speaks is just **esc to stop**.
 - The view remembers unsent text, and Up and Down recall what you sent.
 

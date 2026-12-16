@@ -2253,7 +2253,6 @@ function meetingsHead(): HTMLElement {
         historyItems?.length
           ? h('button', { class: 'mp-btn ghost', onclick: () => { selecting = new Set(); renderMeetings(false); } }, 'Select')
           : null,
-        h('button', { class: 'mp-btn primary', onclick: () => { meetingsPage = false; post({ type: 'newMeeting' }); renderMeetings(true); } }, icon('plus'), 'New meeting'),
       ),
     );
   }

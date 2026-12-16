@@ -1394,14 +1394,6 @@ body.drafting .chat-head {
 .mp-btn.ghost {
   border-color: transparent;
 }
-.mp-btn.primary {
-  border-color: transparent;
-  background: var(--btn-bg);
-  color: var(--btn-fg);
-}
-.mp-btn.primary:hover {
-  background: var(--btn-hover);
-}
 .mp-btn.danger {
   color: var(--error);
   border-color: color-mix(in srgb, var(--error) 35%, transparent);
