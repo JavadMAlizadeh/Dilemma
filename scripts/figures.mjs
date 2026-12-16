@@ -17,6 +17,7 @@ const C = {
   codex: '#10A37F',
   agy: '#4285F4',
   copilot: '#2BB3C0',
+  ollama: '#E5A00D',
   you: '#A371F7',
   blue: '#7aa7ff',
   teal: '#5eead4',
@@ -139,6 +140,7 @@ ${mark(88, 130, 64, '#1d1c4a')}
     ['Round-table meetings', C.blue],
     ['Alignment maps', C.teal],
     ['Your own sign-ins', C.amber],
+    ['Open models', C.green],
   ]) {
     const c = chip(x, 320, label, color);
     body += c.svg;
@@ -151,10 +153,11 @@ ${mark(88, 130, 64, '#1d1c4a')}
   const R = 150;
   const seats = [
     { a: -90, name: 'Claude', role: 'The Skeptic', color: C.claude, ini: 'CL', side: 'right' },
-    { a: -18, name: 'Codex', role: 'Pragmatic Engineer', color: C.codex, ini: 'CX', side: 'right' },
-    { a: 54, name: 'Antigravity', role: 'Visionary', color: C.agy, ini: 'AG', side: 'right' },
-    { a: 126, name: 'Copilot', role: 'Risk Officer', color: C.copilot, ini: 'CP', side: 'left' },
-    { a: 198, name: 'You', role: 'Host', color: C.you, ini: 'You', side: 'left' },
+    { a: -30, name: 'Codex', role: 'Pragmatic Engineer', color: C.codex, ini: 'CX', side: 'right' },
+    { a: 30, name: 'Antigravity', role: 'Visionary', color: C.agy, ini: 'AG', side: 'right' },
+    { a: 90, name: 'Qwen · Ollama', role: "Devil's Advocate", color: C.ollama, ini: 'QW', side: 'right' },
+    { a: 150, name: 'Copilot', role: 'Risk Officer', color: C.copilot, ini: 'CP', side: 'left' },
+    { a: 210, name: 'You', role: 'Host', color: C.you, ini: 'You', side: 'left' },
   ];
   const slot = 2.2;
   const period = slot * seats.length;
@@ -198,7 +201,7 @@ ${mark(88, 130, 64, '#1d1c4a')}
     h,
     id: 'hero',
     title: 'Dilemma',
-    desc: 'Dilemma: put a hard question to a room of AI models from Claude Code, Codex, Antigravity and Copilot; they argue it out round by round, with you at the table, and leave you with a decision.',
+    desc: 'Dilemma: put a hard question to a room of AI models from Claude Code, Codex, Antigravity, Copilot and open models such as Qwen running on your own computer; they argue it out round by round, with you at the table, and leave you with a decision.',
     defs: `<linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cbbcff"/></linearGradient>
   <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ebe6ff"/></linearGradient>
   <radialGradient id="table" cx="0.5" cy="0.35" r="0.7"><stop offset="0" stop-color="#22265e"/><stop offset="1" stop-color="#11163a"/></radialGradient>
@@ -206,7 +209,7 @@ ${mark(88, 130, 64, '#1d1c4a')}
     style: `.spin { animation: spin 40s linear infinite; transform-origin: ${cx}px ${cy}px; }
     @keyframes spin { to { transform: rotate(360deg); } }
     .turn { opacity: 0; animation: turn ${period}s linear infinite; }
-    @keyframes turn { 0% { opacity: 0; } 3% { opacity: 1; } 17% { opacity: 1; } 20% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes turn { 0% { opacity: 0; } 2.5% { opacity: 1; } ${n(100 / seats.length - 2.5)}% { opacity: 1; } ${n(100 / seats.length)}% { opacity: 0; } 100% { opacity: 0; } }
     .ping { animation: ping 1.1s ease-out infinite; }
     @keyframes ping { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(1.9); opacity: 0; } }`,
     body,
@@ -315,8 +318,8 @@ function turn() {
     { x: 130, name: 'You', sub: 'host', color: C.you },
     { x: 380, name: 'Dilemma view', sub: 'chat · composer', color: '#e5e7eb' },
     { x: 630, name: 'Meeting engine', sub: 'session.ts', color: C.blue },
-    { x: 880, name: 'Agent CLI', sub: 'claude · codex · agy', color: C.claude },
-    { x: 1130, name: 'Your account', sub: 'Claude · ChatGPT · Google', color: C.green },
+    { x: 880, name: 'Agent CLI or Ollama', sub: 'agent CLIs · ollama', color: C.claude },
+    { x: 1130, name: 'The model', sub: 'your plan · or local', color: C.green },
   ];
   const L = Object.fromEntries(lanes.map((l, i) => [i, l.x]));
   let body = header('ONE TURN', 'How an invitee answers', 'The moving packet follows one turn, then the map after the round.');
@@ -342,7 +345,7 @@ function turn() {
     { a: 1, b: 2, y: 260, label: 'send', sub: '+ files you attached' },
     { self: 2, y: 300, label: 'queue: Nova answers next' },
     { a: 2, b: 3, y: 350, label: 'system prompt: character + rules', sub: 'prompt: dilemma · files · transcript' },
-    { a: 3, b: 4, y: 406, label: 'headless · read-only', sub: 'your existing sign-in' },
+    { a: 3, b: 4, y: 406, label: 'headless · read-only', sub: 'your sign-in, or a local model' },
     { a: 4, b: 3, y: 456, label: 'streamed tokens', ret: true },
     { a: 3, b: 2, y: 496, label: 'the answer, as it is written', ret: true },
     { a: 2, b: 1, y: 538, label: 'live in the chat · saved', ret: true },
@@ -386,7 +389,7 @@ function turn() {
     h,
     id: 'turn',
     title: 'How an invitee answers',
-    desc: 'Sequence of one turn: you write a remark that names Nova; the view sends it with any attached files to the meeting engine, which queues Nova next. The engine runs the agent CLI headless and read-only with a system prompt holding the character and rules, and a prompt with the dilemma, files and transcript. The CLI uses your own sign-in; the answer streams back live into the chat and is saved. When the round ends, the chair’s model maps the alignment and a card appears in the chat.',
+    desc: 'Sequence of one turn: you write a remark that names Nova; the view sends it with any attached files to the meeting engine, which queues Nova next. The engine runs the agent CLI headless and read-only (or asks Ollama, for an open model on this computer) with a system prompt holding the character and rules, and a prompt with the dilemma, files and transcript. The CLI uses your own sign-in, and an open model runs locally; the answer streams back live into the chat and is saved. When the round ends, the chair’s model maps the alignment and a card appears in the chat.',
     body,
   });
 }
@@ -526,7 +529,7 @@ ${g.label.includes(', ') ? `<text class="t" x="${px + 34}" y="${y + 60}" font-si
 function architecture() {
   const w = 1280;
   const h = 650;
-  let body = header('ARCHITECTURE', 'Where a meeting runs', 'Only the turns you start leave your machine, to the providers you seat.');
+  let body = header('ARCHITECTURE', 'Where a meeting runs', 'Only the turns you start leave your machine, to the providers you seat. Open models never leave it.');
   const box = (x, y, bw, bh, title, sub, lines, color, extra = '') => {
     let s = `<g ${extra}><rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="12" fill="${C.node}" stroke="${color}" stroke-opacity="0.5"/>
 <rect x="${x}" y="${y + 14}" width="3.5" height="${bh - 28}" rx="1.75" fill="${color}"/>
@@ -557,33 +560,34 @@ function architecture() {
 <text class="t" x="86" y="550" font-size="12.5" fill="#dbe4ff">is stateless: the invitee rereads the dilemma, the files and the transcript,</text>
 <text class="t" x="86" y="569" font-size="12.5" fill="#dbe4ff">so everyone argues from the same record. Invitees talk; they never act.</text>`;
 
-  // agent CLIs
+  // where turns run: agent CLIs, and Ollama on this computer
   const clis = [
     ['Claude Code', 'claude', ['no tools · or Read, Grep, Glob'], C.claude],
     ['Codex', 'codex exec', ['read-only sandbox · no session'], C.codex],
     ['Antigravity', 'agy', ['plan mode · edits denied'], C.agy],
-    ['Any CLI', 'command', ['ollama run {model} …'], C.amber],
+    ['Open models', 'Ollama · local', ['Qwen, Llama, Gemma… on this computer'], C.ollama],
+    ['Any CLI', 'command', ['copilot -p {prompt} …'], C.muted],
   ];
-  body += `<text class="m" x="864" y="142" font-size="11" letter-spacing="1.6" fill="${C.claude}">AGENT CLIS · HEADLESS</text>`;
+  body += `<text class="m" x="864" y="142" font-size="11" letter-spacing="1.6" fill="${C.claude}">WHERE TURNS RUN · HEADLESS</text>`;
   clis.forEach(([t, sub, lines, color], i) => {
-    const y = 160 + i * 84;
-    body += box(864, y, 372, 70, t, sub, lines, color);
-    const path = `M800,240 L828,240 C846,240 840,${y + 35} 858,${y + 35}`;
+    const y = 156 + i * 69;
+    body += box(864, y, 372, 60, t, sub, lines, color);
+    const path = `M800,240 L828,240 C846,240 840,${y + 30} 858,${y + 30}`;
     body += `<path d="${path}" stroke="${color}" stroke-opacity="0.75" stroke-width="1.5" fill="none" class="flow" marker-end="url(#m-flow)"/>`;
-    body += packet(path, 6, (i * 1.4) / 6, (i * 1.4 + 1) / 6, color);
+    body += packet(path, 7, (i * 1.4) / 7, (i * 1.4 + 1) / 7, color);
   });
   body += `<rect x="864" y="510" width="372" height="74" rx="12" fill="${C.green}" fill-opacity="0.06" stroke="${C.green}" stroke-opacity="0.4"/>
 <text class="m" x="884" y="534" font-size="11" letter-spacing="1.4" fill="${C.green}">YOUR ACCOUNTS</text>
 <text class="t" x="884" y="556" font-size="12.5" fill="#dbe4ff">Claude · ChatGPT · Google · GitHub</text>
 <text class="t" x="884" y="574" font-size="12" fill="${C.muted}">your existing sign-in · no API keys</text>
-<path d="M1050,494 L1050,504" stroke="${C.green}" stroke-width="1.5" class="flow" marker-end="url(#m-done)"/>`;
+<path d="M1050,500 L1050,506" stroke="${C.green}" stroke-width="1.5" class="flow" marker-end="url(#m-done)"/>`;
 
   return figure({
     w,
     h,
     id: 'arch',
     title: 'Where a meeting runs',
-    desc: 'Inside VS Code, the Dilemma view (one chat with the composer and alignment cards) talks to the extension host, which runs the meeting engine, keeps meetings as JSON, gives invitees read-only access to shared folders and reaches VS Code language models such as Copilot. Turns run on agent CLIs in headless, read-only modes: Claude Code, Codex, Antigravity or any command-line tool, each with your existing sign-in.',
+    desc: 'Inside VS Code, the Dilemma view (one chat with the composer and alignment cards) talks to the extension host, which runs the meeting engine, keeps meetings as JSON, gives invitees read-only access to shared folders and reaches VS Code language models such as Copilot. Turns run on agent CLIs in headless, read-only modes (Claude Code, Codex, Antigravity or any command-line tool, each with your existing sign-in), or on open models that Ollama runs on this computer.',
     body,
   });
 }
@@ -602,6 +606,7 @@ const GLYPHS = {
   troubleshooting: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>',
   development: '<path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/><path d="m13.5 4-3 16"/>',
   providers: '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/>',
+  models: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M10 2.5v3.5M14 2.5v3.5M10 18v3.5M14 18v3.5M2.5 10H6M2.5 14H6M18 10h3.5M18 14h3.5"/>',
 };
 const TILE = {
   requirements: ['#34d399', '#059669'],
@@ -615,6 +620,7 @@ const TILE = {
   troubleshooting: ['#fb7185', '#e11d48'],
   development: ['#fbbf24', '#d97706'],
   providers: ['#f0a37f', '#c2410c'],
+  models: ['#fcd34d', '#d97706'],
 };
 
 function iconTile(name) {

@@ -58,7 +58,7 @@ Dilemma checks whether each CLI is signed in whenever the view opens or VS Code 
 
 Added providers are kept in the `dilemma.customProviders` setting. The × on any provider removes it from Dilemma, the built-in ones included (they are listed in `dilemma.hiddenProviders`); **Add provider** brings a built-in one back.
 
-### <a name="open-models" href="#open-models"><img src="assets/icons/providers.svg" width="24" height="24" alt="" align="absmiddle" /></a> Open models
+### <a name="open-models" href="#open-models"><img src="assets/icons/models.svg" width="24" height="24" alt="" align="absmiddle" /></a> Open models
 
 Dilemma can download open-weight models and hold meetings with them on your computer, with no account, key or usage limit. It runs them through [Ollama](https://ollama.com), a free program that downloads and runs models locally. Open the **Models** window (**Open models** in the Providers window, `/models`, or **Dilemma: Open Models…**):
 
@@ -175,11 +175,11 @@ A meeting keeps running while the view shows another one.
 Each turn starts the speaking invitee's CLI in headless mode. Its system prompt carries the character and the rules of the meeting, and its prompt carries the dilemma, the background, the attachments, the transcript so far and what is expected of the invitee now. The CLI sends that to the provider using your existing sign-in, so usage counts against your Claude, ChatGPT or Google plan, as it would in the agent's own chat. Turns are stateless: every invitee rereads the transcript each time, so they all work from the same record.
 
 <p align="center">
-  <img src="assets/architecture.svg" alt="Where a meeting runs: inside VS Code the Dilemma view talks to the extension host, which keeps meetings as JSON, shares folders read-only and reaches VS Code models. Turns run on agent CLIs in headless, read-only modes (Claude Code, Codex, Antigravity or any CLI) with your existing sign-in." width="100%" />
+  <img src="assets/architecture.svg" alt="Where a meeting runs: inside VS Code the Dilemma view talks to the extension host, which keeps meetings as JSON, shares folders read-only and reaches VS Code models. Turns run on agent CLIs in headless, read-only modes (Claude Code, Codex, Antigravity or any CLI) with your existing sign-in, or on open models that Ollama runs on this computer." width="100%" />
 </p>
 
 <p align="center">
-  <img src="assets/turn.svg" alt="One turn as a sequence: you ask an invitee, the view sends the remark and files to the meeting engine, which queues the invitee and starts its agent CLI with the character, rules, dilemma, files and transcript. The CLI calls your account, streams the answer back live into the chat, and after the round the chair's model maps the alignment into a card." width="100%" />
+  <img src="assets/turn.svg" alt="One turn as a sequence: you ask an invitee, the view sends the remark and files to the meeting engine, which queues the invitee and starts its agent CLI (or asks Ollama, for an open model) with the character, rules, dilemma, files and transcript. The CLI calls your account, or the open model runs on this computer, and streams the answer back live into the chat, and after the round the chair's model maps the alignment into a card." width="100%" />
 </p>
 
 Invitees are meant to talk, not act:
