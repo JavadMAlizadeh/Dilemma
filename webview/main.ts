@@ -1,9 +1,16 @@
-import { marked } from 'marked';
-import { LENGTH_WORDS, PARTICIPANT_COLORS, UNKNOWN_PROVIDER_COLOR } from '../src/shared/presets';
+// The Dilemma view: one chat. A new meeting is an empty chat whose composer
+// holds everything: the dilemma is the first thing you send, invitees sit in
+// the composer's bottom row, and one icon per section (attachments, invitees,
+// how the meeting runs, providers) opens that section's window. Slash commands
+// do the same from the keyboard.
+
+import { LENGTH_WORDS, PARTICIPANT_COLORS } from '../src/shared/presets';
 import type {
+  Attachment,
   HostToWebview,
   Meeting,
   MeetingMessage,
+  MeetingSettings,
   Participant,
   PersonaPreset,
   ProviderId,
@@ -12,11 +19,15 @@ import type {
   TurnKind,
   WebviewToHost,
 } from '../src/shared/types';
-import { displayTitle, initials, isAutoName, seatName, uniqueName, validateMeeting } from '../src/shared/util';
-import { renderAlignment, type AlignDeps } from './alignment';
+import { displayTitle, initials, isAutoName, modelName, seatName, uniqueName, validateMeeting } from '../src/shared/util';
+import { stageCard, unmappedStages, type AlignContext, type AlignDeps } from './alignment';
+import { argsOf, missingArg, parse, suggestions, usage, type Command, type MenuItem, type Opt } from './commands';
+import { avatar, button, h, icon, lineCount, logo, md, truncate, type IconName } from './dom';
 
 interface VsCodeApi {
   postMessage(msg: unknown): void;
+  getState(): unknown;
+  setState(state: unknown): void;
 }
 declare function acquireVsCodeApi(): VsCodeApi;
 
@@ -31,7 +42,6 @@ let providers: ProviderInfo[] = [];
 let presets: PersonaPreset[] = [];
 let session: SessionState | undefined;
 let hasWorkspace = false;
-let mode: 'setup' | 'room' | undefined;
 
 interface Live {
   messageId: string;
@@ -41,132 +51,42 @@ interface Live {
 }
 let live: Live | undefined;
 
+/** Output of slash commands and other local notes; shown in the chat, never saved. */
+interface Notice {
+  id: string;
+  ts: number;
+  echo?: string;
+  text: string;
+  level: 'info' | 'error';
+  actions?: { label: string; icon?: IconName; run: () => void; primary?: boolean }[];
+}
+let notices: Notice[] = [];
+
+/** Files to send with your next remark, in a meeting that has started. */
+let outgoing: Attachment[] = [];
+let pastes = 0;
+
+type PopKind = 'files' | 'invitees' | 'settings' | 'providers';
+let pop: { kind: PopKind; focus?: string } | undefined;
+/** The invitee whose details are open in the Invitees window. */
+let expanded: string | undefined;
+
+const sent: string[] = [];
+let sentIndex = -1;
+
 const MAX_INVITEES = 8;
+const MAX_ATTACHMENT_CHARS = 40_000;
 
 // ===================================================================== helpers
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
-
-marked.use({
-  gfm: true,
-  breaks: true,
-  renderer: {
-    // Model output is text, never markup.
-    html({ text }) {
-      return escapeHtml(text);
-    },
-    link({ href, title, tokens }) {
-      const inner = this.parser.parseInline(tokens);
-      if (!/^(https?:|mailto:)/i.test(href)) return inner;
-      return `<a href="${escapeHtml(href)}"${title ? ` title="${escapeHtml(title)}"` : ''}>${inner}</a>`;
-    },
-    image({ text }) {
-      return escapeHtml(text ? `[image: ${text}]` : '[image]');
-    },
-  },
-});
-
-function md(src: string): string {
-  try {
-    return marked.parse(src, { async: false }) as string;
-  } catch {
-    return `<p>${escapeHtml(src)}</p>`;
-  }
-}
-
-type Child = Node | string | null | undefined | false;
-
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  attrs?: Record<string, unknown> | null,
-  ...children: (Child | Child[])[]
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs ?? {})) {
-    if (v === undefined || v === null) continue;
-    if (k === 'class') el.className = String(v);
-    else if (k === 'style' && typeof v === 'object') {
-      for (const [prop, value] of Object.entries(v as Record<string, string>)) el.style.setProperty(prop, value);
-    } else if (k === 'html') el.innerHTML = String(v);
-    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v as EventListener);
-    else if (typeof v === 'boolean' || k === 'value') (el as any)[k] = v;
-    else el.setAttribute(k, String(v));
-  }
-  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
-  return el;
-}
-
-const ICONS: Record<string, string> = {
-  play: '<path d="M5 3.2v9.6L12.8 8z" fill="currentColor" stroke="none"/>',
-  pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2"/>',
-  stop: '<rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none"/>',
-  flag: '<path d="M3.5 14V2.5M3.5 3h8.5l-2 3 2 3H3.5"/>',
-  send: '<path d="M14 2 7 9M14 2 9.5 14 7 9 2 6.5z"/>',
-  plus: '<path d="M8 3v10M3 8h10"/>',
-  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
-  refresh: '<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3"/>',
-  beaker: '<path d="M6 2.5h4M6.5 2.5v4l-3 6a1 1 0 0 0 .9 1.5h7.2a1 1 0 0 0 .9-1.5l-3-6v-4M5 10h6"/>',
-  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/>',
-  download: '<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/>',
-  clip: '<path d="M10.5 5 6 9.5a1.4 1.4 0 0 0 2 2l5-5a2.8 2.8 0 0 0-4-4l-5 5a4.2 4.2 0 0 0 6 6l4-4"/>',
-  selection: '<path d="M3 4h10M3 8h7M3 12h9"/>',
-  edit: '<path d="M11 2.5 13.5 5 6 12.5H3.5V10z"/>',
-  x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
-  mic: '<rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2"/>',
-  clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/>',
-  chat: '<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>',
-  overlap: '<circle cx="6" cy="8" r="3.8"/><circle cx="10" cy="8" r="3.8"/>',
-  folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3.2l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
-};
-
-function icon(name: keyof typeof ICONS): HTMLElement {
-  const span = document.createElement('span');
-  span.className = 'icon';
-  span.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-  return span;
-}
-
-/** The Dilemma mark (media/logo.png) in the theme's text color. */
-function logo(small = false): HTMLElement {
-  const span = document.createElement('span');
-  span.className = small ? 'logo small' : 'logo';
-  span.innerHTML = `<svg viewBox="239.5 239.5 440 440" aria-hidden="true">
-    <circle cx="448.5" cy="470.5" r="130" fill="currentColor"/>
-    <g fill="none" stroke="currentColor" stroke-width="15.5">
-      <circle cx="606.5" cy="312.5" r="65.25"/><circle cx="317.5" cy="340" r="26.25"/>
-      <circle cx="299.5" cy="619.5" r="52.25"/><circle cx="588.5" cy="610.5" r="39.25"/>
-    </g></svg>`;
-  return span;
-}
-
-function avatar(p: Participant | undefined, pulse = false): HTMLElement {
-  return h('span', { class: `avatar${pulse ? ' pulse' : ''}`, style: { '--c': p?.color ?? '#888888' } }, initials(p?.name ?? '?'));
-}
-
-function participantById(id: string): Participant | undefined {
-  return meeting?.participants.find((p) => p.id === id);
-}
-
-function aiList(): Participant[] {
-  return meeting?.participants.filter((p) => p.kind === 'ai') ?? [];
-}
-
-function providerInfo(id: ProviderId | undefined): ProviderInfo | undefined {
-  return providers.find((p) => p.id === id);
-}
-
-function providerColor(id: ProviderId | undefined): string {
-  return providerInfo(id)?.color ?? UNKNOWN_PROVIDER_COLOR;
-}
-
-function providerLabel(id: ProviderId | undefined): string {
-  return providerInfo(id)?.label ?? id ?? '';
-}
+const isDraft = () => meeting?.status === 'draft';
+const aiList = (): Participant[] => meeting?.participants.filter((p) => p.kind === 'ai') ?? [];
+const human = (): Participant | undefined => meeting?.participants.find((p) => p.kind === 'human');
+const participantById = (id: string): Participant | undefined => meeting?.participants.find((p) => p.id === id);
+const providerInfo = (id: ProviderId | undefined): ProviderInfo | undefined => providers.find((p) => p.id === id);
 
 function modelLabel(provider: ProviderId | undefined, model: string | undefined): string {
-  if (!model) return 'default';
+  if (!model) return 'Default';
   return providerInfo(provider)?.models.find((m) => m.id === model)?.label ?? model;
 }
 
@@ -179,40 +99,23 @@ function seatText(p: Participant, model?: string): string {
 
 function seatBadge(p: Participant | undefined, model?: string): HTMLElement | null {
   if (!p?.provider) return null;
-  return h(
-    'span',
-    { class: 'seat', style: { '--pc': providerColor(p.provider) }, title: providerLabel(p.provider) },
-    h('span', { class: 'dot' }),
-    seatText(p, model),
-  );
+  return h('span', { class: 'seat', title: providerInfo(p.provider)?.label ?? p.provider }, seatText(p, model));
+}
+
+function newId(prefix = 'p-'): string {
+  try {
+    return prefix + crypto.randomUUID().slice(0, 8);
+  } catch {
+    return prefix + Math.random().toString(36).slice(2, 10);
+  }
+}
+
+function cap(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function val(e: Event): string {
   return (e.target as HTMLInputElement).value;
-}
-
-function truncate(s: string, n: number): string {
-  const one = s.replace(/\s+/g, ' ').trim();
-  return one.length > n ? one.slice(0, n - 1) + '…' : one;
-}
-
-function button(
-  label: string,
-  iconName: keyof typeof ICONS | null,
-  onclick: () => void,
-  opts: { kind?: 'primary' | 'secondary' | 'ghost' | 'danger'; title?: string; disabled?: boolean; small?: boolean } = {},
-): HTMLButtonElement {
-  return h(
-    'button',
-    {
-      class: `btn ${opts.kind ?? 'secondary'}${opts.small ? ' small' : ''}${label ? '' : ' icon-only'}`,
-      title: opts.title,
-      disabled: !!opts.disabled,
-      onclick,
-    },
-    iconName ? icon(iconName) : null,
-    label || null,
-  );
 }
 
 // ===================================================================== toasts
@@ -229,45 +132,65 @@ function toast(text: string, level: 'info' | 'error' = 'info'): void {
   setTimeout(() => el.remove(), ttl + 400);
 }
 
+// ===================================================================== notices
+
+function notice(text: string, level: Notice['level'] = 'info', opts: { echo?: string; actions?: Notice['actions'] } = {}): void {
+  notices.push({ id: newId('n-'), ts: Date.now(), text, level, ...opts });
+  if (notices.length > 40) notices = notices.slice(-40);
+  renderTranscript(true);
+}
+
 // ===================================================================== messages from the extension
 
 window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
   const msg = event.data;
   switch (msg.type) {
-    case 'init':
+    case 'init': {
+      const switched = meeting?.id !== msg.meeting.id;
       meeting = msg.meeting;
       providers = msg.providers;
       presets = msg.presets;
       session = msg.state;
       hasWorkspace = msg.hasWorkspace;
-      // The view may have switched to another meeting: start from its own state.
       live = msg.live ? { ...msg.live } : undefined;
-      roomView = 'discussion';
-      render(true);
+      if (switched || !els) {
+        notices = [];
+        outgoing = [];
+        pop = undefined;
+        expanded = undefined;
+        alignCache.clear();
+      }
+      build();
       break;
+    }
     case 'meeting': {
       const before = meeting?.status;
       if (msg.meeting.status === 'draft' && before === 'draft' && meeting) {
-        // While editing, the form is the source of truth; only pick up a rename.
-        if (msg.meeting.title !== meeting.title) {
-          meeting.title = msg.meeting.title;
-          const input = document.getElementById('title-input') as HTMLInputElement | null;
-          if (input) input.value = meeting.title;
-        }
+        // While a meeting is being set up, this view is the source of truth; only pick up a rename.
+        meeting.title = msg.meeting.title;
         break;
       }
       meeting = msg.meeting;
-      render(before !== meeting.status && (before === 'draft' || meeting.status === 'draft'));
+      if (before === 'draft' && meeting.status !== 'draft') {
+        // The meeting started: the setup notes have done their job.
+        notices = [];
+        pop = undefined;
+      }
+      renderAll();
       break;
     }
-    case 'state':
+    case 'state': {
+      const was = (session?.analyzing ?? []).join(',');
       session = msg.state;
-      if (mode === 'room') updateRoomChrome();
+      renderChrome();
+      renderFloor();
+      if ((session.analyzing ?? []).join(',') !== was) renderTranscript();
+      if (pop?.kind === 'invitees' && !isDraft()) renderPop();
       break;
+    }
     case 'providers':
       providers = msg.providers;
-      if (mode === 'setup') renderSetup();
-      else if (mode === 'room') updateRoomChrome();
+      renderAll();
       break;
     case 'turnStart':
       live = { messageId: msg.messageId, participantId: msg.participantId, kind: msg.kind, text: '' };
@@ -292,19 +215,10 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       }
       break;
     case 'attachments':
-      if (meeting && mode === 'setup') {
-        meeting.attachments.push(...msg.attachments);
-        renderAttachmentChips();
-        draftChanged();
-      }
+      addAttachments(msg.attachments);
       break;
     case 'folders':
-      if (meeting && mode === 'setup') {
-        for (const f of msg.folders) if (!meeting.folders.includes(f)) meeting.folders.push(f);
-        renderFolderChips();
-        refreshFolderWarnings();
-        draftChanged();
-      }
+      addFolders(msg.folders);
       break;
     case 'toast':
       toast(msg.text, msg.level);
@@ -312,21 +226,7 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
   }
 });
 
-function render(full: boolean): void {
-  if (!meeting) return;
-  const want = meeting.status === 'draft' ? 'setup' : 'room';
-  document.body.classList.toggle('room-mode', want === 'room');
-  if (want !== mode || full) {
-    mode = want;
-    if (mode === 'setup') renderSetup();
-    else buildRoom();
-  } else if (mode === 'room') {
-    renderTranscript();
-    updateRoomChrome();
-  }
-}
-
-// ===================================================================== setup screen
+// ===================================================================== draft and settings changes
 
 let draftTimer: number | undefined;
 
@@ -336,245 +236,85 @@ function draftChanged(): void {
   draftTimer = window.setTimeout(() => {
     draftTimer = undefined;
     if (meeting) post({ type: 'updateDraft', meeting });
-  }, 350);
+  }, 300);
 }
 
-function field(label: string, control: Node, hint?: string): HTMLElement {
-  return h('label', { class: 'field' }, h('span', { class: 'label' }, label), control, hint ? h('span', { class: 'hint' }, hint) : null);
+function flushDraft(): void {
+  if (draftTimer) {
+    clearTimeout(draftTimer);
+    draftTimer = undefined;
+  }
 }
 
-function labeled(label: string, control: Node): HTMLElement {
-  return h('label', { class: 'labeled' }, h('span', { class: 'mini-label' }, label), control);
-}
-
-function selectEl(
-  options: { value: string; label: string; title?: string }[],
-  value: string,
-  onChange: (v: string) => void,
-  attrs: Record<string, unknown> = {},
-): HTMLSelectElement {
-  const sel = h(
-    'select',
-    { ...attrs, onchange: (e: Event) => onChange((e.target as HTMLSelectElement).value) },
-    ...options.map((o) => h('option', { value: o.value, title: o.title }, o.label)),
-  );
-  sel.value = value;
-  return sel;
-}
-
-function section(title: string, subtitle: string, children: Child[]): HTMLElement {
-  return h(
-    'section',
-    { class: 'setup-section' },
-    h('div', { class: 'section-head' }, h('h2', null, title), subtitle ? h('p', { class: 'muted' }, subtitle) : null),
-    ...children,
-  );
-}
-
-function renderSetup(): void {
-  const m = meeting!;
-  const scroll = window.scrollY;
-  const root = h(
-    'div',
-    { class: 'setup' },
-    h(
-      'header',
-      { class: 'setup-head' },
-      logo(),
-      h(
-        'div',
-        null,
-        h('h1', null, 'New meeting'),
-        h(
-          'p',
-          { class: 'muted' },
-          'Put a dilemma on the table, seat your invitees and give each one a character. They argue it out critically, with you in the room, and finish with a conclusion.',
-        ),
-      ),
-    ),
-    providerBar(),
-    section('The dilemma', 'What the meeting has to decide.', [
-      field(
-        'Title',
-        h('input', {
-          id: 'title-input',
-          type: 'text',
-          value: m.title,
-          placeholder: 'Optional, e.g. "Rewrite the billing service in Rust?"',
-          oninput: (e: Event) => {
-            m.title = val(e);
-            draftChanged();
-          },
-        }),
-      ),
-      field(
-        'The question on the table',
-        h('textarea', {
-          class: 'grow',
-          rows: 5,
-          value: m.agenda,
-          placeholder:
-            'e.g. Should we split our monolith into microservices this year, or modularise it first? Team of 8, two big launches planned, on-call already stretched.',
-          oninput: (e: Event) => {
-            m.agenda = val(e);
-            draftChanged();
-          },
-        }),
-        'Be specific: the options, the constraints, and what a good outcome looks like.',
-      ),
-      field(
-        'Background',
-        h('textarea', {
-          class: 'grow',
-          rows: 3,
-          value: m.context,
-          placeholder: 'Optional facts, numbers, links or earlier decisions everyone should know.',
-          oninput: (e: Event) => {
-            m.context = val(e);
-            draftChanged();
-          },
-        }),
-      ),
-      attachmentsField(),
-    ]),
-    section(
-      'Invitees',
-      'Everyone at the table. Each AI invitee runs on the provider and model you pick and plays the character you give it.',
-      [h('div', { class: 'cards' }, ...m.participants.map((p) => (p.kind === 'human' ? humanCard(p) : inviteeCard(p))), addCard())],
-    ),
-    section('How the meeting runs', '', [settingsBlock()]),
-    h(
-      'div',
-      { class: 'setup-foot' },
-      h('div', { id: 'setup-errors', class: 'errors' }),
-      button('Start meeting', 'play', startMeeting, { kind: 'primary' }),
-    ),
-  );
-  app.replaceChildren(root);
-  renderAttachmentChips();
-  renderFolderChips();
-  refreshFolderWarnings();
-  growAll();
-  window.scrollTo(0, scroll);
-}
-
-function providerBar(): HTMLElement {
-  return h(
-    'div',
-    { class: 'provider-bar' },
-    ...providers.map((p) =>
-      h(
-        'span',
-        {
-          class: `prov ${p.available ? 'ok' : 'missing'}${p.signedIn === false ? ' signed-out' : ''}`,
-          style: { '--pc': p.color },
-          role: 'button',
-          tabindex: '0',
-          title: [
-            p.label,
-            p.signedIn === false ? 'Signed out' : p.signedIn ? `Signed in${p.account ? ` (${p.account})` : ''}` : '',
-            p.available ? (p.version ?? '') : (p.error ?? 'Not found'),
-            p.canSignIn ? (p.signedIn === false ? 'Click to sign in' : 'Click to sign out or check again') : 'Click to check again or remove',
-          ]
-            .filter(Boolean)
-            .join('\n'),
-          onclick: () => post({ type: 'manageProvider', id: p.id }),
-          onkeydown: (e: KeyboardEvent) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              post({ type: 'manageProvider', id: p.id });
-            }
-          },
-        },
-        h('span', { class: 'dot' }),
-        // Same format as invitee names: "Claude - 2.1.347".
-        p.brand,
-        h('span', { class: 'ver' }, `- ${p.signedIn === false ? 'signed out' : p.available ? (p.version ?? 'ready') : 'not found'}`),
-        p.signedIn === false ? h('span', { class: 'sign-in' }, 'Sign in') : null,
-        h(
-          'button',
-          {
-            class: 'chip-x',
-            title: p.kind === 'builtin' ? `Remove ${p.label} from Dilemma (Add provider brings it back)` : `Remove ${p.label} from Dilemma`,
-            'aria-label': `Remove ${p.label}`,
-            onclick: (e: Event) => {
-              e.stopPropagation();
-              post({ type: 'removeProvider', id: p.id });
-            },
-          },
-          icon('x'),
-        ),
-      ),
-    ),
-    button('Add provider', 'plus', () => post({ type: 'addProvider' }), {
-      kind: 'ghost',
-      small: true,
-      title: 'Add more models: GitHub Copilot and other models VS Code offers, or any command-line tool',
-    }),
-    button('Re-check', 'refresh', () => post({ type: 'refreshProviders' }), {
-      kind: 'ghost',
-      small: true,
-      title: 'Look for the providers again and reload the model lists',
-    }),
-  );
-}
-
-function attachmentsField(): HTMLElement {
-  return h(
-    'div',
-    { class: 'field' },
-    h('span', { class: 'label' }, 'Attachments and folders'),
-    h('div', { class: 'attachments', id: 'attachments' }),
-    h('div', { class: 'attachments', id: 'folders' }),
-    h(
-      'div',
-      { class: 'row' },
-      button('Attach files…', 'clip', () => post({ type: 'attachFiles' }), { small: true }),
-      button('Add folder…', 'folder', () => post({ type: 'addFolders' }), {
-        small: true,
-        title: 'Let every invitee open and search the files in a folder (read-only)',
-      }),
-      button('Add editor selection', 'selection', () => post({ type: 'attachSelection' }), { small: true }),
-    ),
-    h(
-      'span',
-      { class: 'hint' },
-      'Attached text is shown to every invitee. In an added folder, invitees can open and search any file themselves, read-only.',
-    ),
-  );
-}
-
-function renderFolderChips(): void {
-  const list = document.getElementById('folders');
+/** Changes how the meeting runs, before or during it. */
+function setSettings(patch: Partial<MeetingSettings>): void {
   const m = meeting;
-  if (!list || !m) return;
-  list.classList.toggle('hidden', !m.folders.length);
-  list.replaceChildren(
-    ...m.folders.map((f, i) =>
-      h(
-        'span',
-        { class: 'chip folder', title: `${f}\nInvitees can open and search every file in it (read-only).` },
-        icon('folder'),
-        f.split(/[\\/]/).filter(Boolean).pop() ?? f,
-        h('span', { class: 'chip-path' }, f),
-        h(
-          'button',
-          {
-            class: 'chip-x',
-            title: 'Remove',
-            onclick: (e: Event) => {
-              e.preventDefault();
-              m.folders.splice(i, 1);
-              renderFolderChips();
-              refreshFolderWarnings();
-              draftChanged();
-            },
-          },
-          icon('x'),
-        ),
-      ),
-    ),
-  );
+  if (!m) return;
+  if (m.status === 'draft') {
+    Object.assign(m.settings, patch);
+    draftChanged();
+  } else {
+    Object.assign(m.settings, patch);
+    post({ type: 'configure', patch: { settings: patch } });
+  }
+  renderToolbar();
+  if (pop?.kind === 'settings') renderPop();
+}
+
+function setTitle(title: string): void {
+  const m = meeting;
+  if (!m) return;
+  m.title = title.trim().slice(0, 200);
+  if (m.status === 'draft') draftChanged();
+  else post({ type: 'configure', patch: { title: m.title } });
+  renderChrome();
+}
+
+function addAttachments(list: Attachment[]): void {
+  const m = meeting;
+  if (!m || !list.length) return;
+  if (m.status === 'draft') {
+    for (const a of list) {
+      const same = a.path ? m.attachments.findIndex((x) => x.path === a.path) : -1;
+      if (same >= 0) m.attachments[same] = a;
+      else m.attachments.push(a);
+    }
+    draftChanged();
+  } else {
+    outgoing.push(...list);
+  }
+  renderChips();
+  renderToolbar();
+  if (pop?.kind === 'files') renderPop();
+}
+
+function removeAttachment(a: Attachment): void {
+  const m = meeting;
+  if (!m) return;
+  if (outgoing.includes(a)) outgoing = outgoing.filter((x) => x !== a);
+  else if (m.status === 'draft') {
+    m.attachments = m.attachments.filter((x) => x !== a);
+    draftChanged();
+  }
+  renderChips();
+  renderToolbar();
+  if (pop?.kind === 'files') renderPop();
+}
+
+function setFolders(folders: string[]): void {
+  const m = meeting;
+  if (!m) return;
+  m.folders = [...new Set(folders)];
+  if (m.status === 'draft') draftChanged();
+  else post({ type: 'configure', patch: { folders: m.folders } });
+  renderChips();
+  renderToolbar();
+  if (pop) renderPop();
+}
+
+function addFolders(list: string[]): void {
+  if (!meeting || !list.length) return;
+  setFolders([...meeting.folders, ...list]);
 }
 
 /** Invitees can read something in this meeting: an added folder, or the workspace. */
@@ -583,326 +323,12 @@ function readsFiles(): boolean {
   return !!m && (m.folders.length > 0 || (m.settings.workspaceAccess && hasWorkspace));
 }
 
-/** Notes on invitee cards whose provider can't open the meeting's folders. */
-function refreshFolderWarnings(): void {
-  document.querySelectorAll<HTMLElement>('[data-folder-note]').forEach((el) => {
-    el.classList.toggle('hidden', !readsFiles());
-  });
-}
-
-function renderAttachmentChips(): void {
-  const list = document.getElementById('attachments');
-  const m = meeting;
-  if (!list || !m) return;
-  if (!m.attachments.length) {
-    list.replaceChildren(h('span', { class: 'muted small' }, 'No attachments'));
-    return;
-  }
-  list.replaceChildren(
-    ...m.attachments.map((a, i) =>
-      h(
-        'span',
-        { class: 'chip', title: a.path },
-        icon('clip'),
-        a.name,
-        a.truncated ? h('em', null, ' (truncated)') : null,
-        h(
-          'button',
-          {
-            class: 'chip-x',
-            title: 'Remove',
-            onclick: (e: Event) => {
-              e.preventDefault();
-              m.attachments.splice(i, 1);
-              renderAttachmentChips();
-              draftChanged();
-            },
-          },
-          icon('x'),
-        ),
-      ),
-    ),
-  );
-}
-
-function humanCard(p: Participant): HTMLElement {
-  const av = avatar(p);
-  return h(
-    'div',
-    { class: 'card human', style: { '--c': p.color } },
-    h(
-      'div',
-      { class: 'card-top' },
-      av,
-      h(
-        'div',
-        { class: 'name-role' },
-        h('input', {
-          class: 'name-input',
-          value: p.name,
-          placeholder: 'Your name',
-          oninput: (e: Event) => {
-            p.name = val(e);
-            av.textContent = initials(p.name);
-            draftChanged();
-          },
-        }),
-        h('input', {
-          class: 'role-input',
-          value: p.role,
-          placeholder: 'Your role, e.g. Host, Founder, Tech lead',
-          oninput: (e: Event) => {
-            p.role = val(e);
-            draftChanged();
-          },
-        }),
-      ),
-      h('span', { class: 'you-badge' }, 'You'),
-    ),
-    h('textarea', {
-      class: 'persona grow',
-      rows: 2,
-      value: p.persona,
-      placeholder: 'Your stake or perspective (optional). The invitees will know it.',
-      oninput: (e: Event) => {
-        p.persona = val(e);
-        draftChanged();
-      },
-    }),
-    h(
-      'p',
-      { class: 'card-note' },
-      "You're at the table too. Speak any time: what you say is heard as soon as the current speaker finishes. Use @name to put a question to one invitee.",
-    ),
-  );
-}
+// ---------------------------------------------------------------- invitees
 
 function effortsFor(p: Participant): string[] {
   const prov = providerInfo(p.provider);
   const model = prov?.models.find((m) => m.id === p.model);
   return model?.efforts?.length ? model.efforts : (prov?.efforts ?? []);
-}
-
-function effortSelect(p: Participant): HTMLSelectElement {
-  const efforts = effortsFor(p);
-  const options = [{ value: '', label: 'Default' }, ...efforts.map((e) => ({ value: e, label: e }))];
-  if (p.effort && !efforts.includes(p.effort)) options.push({ value: p.effort, label: p.effort });
-  return selectEl(
-    options,
-    p.effort ?? '',
-    (v) => {
-      p.effort = v;
-      draftChanged();
-    },
-    { id: `effort-${p.id}` },
-  );
-}
-
-function presetIdFor(p: Participant): string {
-  return presets.find((pr) => pr.persona === p.persona)?.id ?? '';
-}
-
-function inviteeCard(p: Participant): HTMLElement {
-  const prov = providerInfo(p.provider);
-  const av = avatar(p);
-  const models = [...(prov?.models ?? [])];
-  // "Default (opus)" is no longer listed when it repeats Opus: seat the model it meant.
-  if (prov && !p.model && prov.defaultModel && !models.some((x) => x.id === '')) {
-    p.model = prov.defaultModel;
-    draftChanged();
-  }
-  if (p.model !== undefined && !models.some((x) => x.id === p.model)) models.push({ id: p.model, label: p.model || 'Default' });
-
-  const card = h('div', { class: 'card invitee', style: { '--c': p.color } });
-  const effortWrap = h('span', { class: 'effort-wrap' }, effortSelect(p));
-  const effortField = labeled('Effort', effortWrap);
-  // Providers without effort levels (Copilot, command-line tools) get no Effort picker.
-  const showEffort = () => effortField.classList.toggle('hidden', !effortsFor(p).length && !p.effort);
-  showEffort();
-  const nameInput = h('input', {
-    class: 'name-input',
-    value: p.name,
-    placeholder: 'Name',
-    title: p.name,
-    oninput: (e: Event) => {
-      p.name = val(e);
-      av.textContent = initials(p.name);
-      refreshChairSelect();
-      draftChanged();
-    },
-  });
-  card.append(
-    h(
-      'div',
-      { class: 'card-top' },
-      av,
-      h(
-        'div',
-        { class: 'name-role' },
-        nameInput,
-        h('input', {
-          class: 'role-input',
-          value: p.role,
-          placeholder: 'Role, e.g. The Skeptic',
-          oninput: (e: Event) => {
-            p.role = val(e);
-            draftChanged();
-          },
-        }),
-      ),
-      colorPicker(p, (c) => {
-        card.style.setProperty('--c', c);
-        av.style.setProperty('--c', c);
-      }),
-      button('', 'beaker', () => post({ type: 'testParticipant', participant: p }), {
-        kind: 'ghost',
-        title: 'Test: ask this invitee to introduce themselves',
-      }),
-      button('', 'trash', () => removeInvitee(p.id), { kind: 'ghost', title: 'Remove this invitee' }),
-    ),
-    h(
-      'div',
-      { class: 'seat-row' },
-      labeled(
-        'Provider',
-        selectEl(
-          providerOptions(p.provider),
-          p.provider ?? '',
-          (v) => {
-            const np = providerInfo(v);
-            const auto = isAutoName(p, prov);
-            p.provider = v;
-            p.model = np?.suggestedModel ?? '';
-            p.effort = np?.suggestedEffort ?? '';
-            if (auto) renameToSeat(p);
-            renderSetup();
-            draftChanged();
-          },
-        ),
-      ),
-      labeled(
-        'Model',
-        selectEl(
-          models.map((x) => ({ value: x.id, label: x.label, title: x.description })),
-          p.model ?? '',
-          (v) => {
-            const auto = isAutoName(p, prov);
-            p.model = v;
-            if (p.effort && !effortsFor(p).includes(p.effort)) p.effort = '';
-            effortWrap.replaceChildren(effortSelect(p));
-            showEffort();
-            if (auto) {
-              renameToSeat(p);
-              nameInput.value = p.name;
-              av.textContent = initials(p.name);
-              refreshChairSelect();
-            }
-            draftChanged();
-          },
-        ),
-      ),
-      effortField,
-    ),
-    labeled(
-      'Character',
-      selectEl(
-        [{ value: '', label: 'Custom (write below) or pick a preset…' }, ...presets.map((pr) => ({ value: pr.id, label: pr.role }))],
-        presetIdFor(p),
-        (v) => applyPreset(p, v),
-      ),
-    ),
-    h('textarea', {
-      class: 'persona grow',
-      rows: 3,
-      value: p.persona,
-      placeholder: 'Who is this invitee? Their point of view, expertise, temperament, what they care about…',
-      oninput: (e: Event) => {
-        p.persona = val(e);
-        draftChanged();
-      },
-    }),
-  );
-  if (prov && !prov.available) card.append(h('div', { class: 'warn-line' }, `${prov.label} isn't available: ${prov.error ?? 'not found'}`));
-  if (!prov && p.provider) card.append(h('div', { class: 'warn-line' }, `The provider "${p.provider}" is no longer set up. Pick another one.`));
-  if (prov && !prov.fileAccess) {
-    card.append(
-      h(
-        'div',
-        { class: 'card-note hidden', 'data-folder-note': '' },
-        `${prov.label} is told where the folders are, but whether it can open them depends on the tool.`,
-      ),
-    );
-  }
-  return card;
-}
-
-/** One color dot; clicking it opens the palette. */
-function colorPicker(p: Participant, onPick: (color: string) => void): HTMLElement {
-  const dot = h('span', { class: 'color-dot', style: { '--s': p.color } });
-  const pop = h('div', { class: 'color-pop hidden', role: 'listbox', 'aria-label': 'Color' });
-  const close = () => {
-    pop.classList.add('hidden');
-    document.removeEventListener('mousedown', outside, true);
-    document.removeEventListener('keydown', onKey, true);
-  };
-  const outside = (e: Event) => {
-    if (!wrap.contains(e.target as Node)) close();
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      close();
-      trigger.focus();
-    }
-  };
-  const fill = () =>
-    pop.replaceChildren(
-      ...PARTICIPANT_COLORS.map((c) =>
-        h('button', {
-          class: `swatch${c === p.color ? ' on' : ''}`,
-          style: { '--s': c },
-          title: c,
-          role: 'option',
-          'aria-selected': String(c === p.color),
-          onclick: () => {
-            p.color = c;
-            dot.style.setProperty('--s', c);
-            onPick(c);
-            close();
-            draftChanged();
-          },
-        }),
-      ),
-    );
-  const trigger = h(
-    'button',
-    {
-      class: 'btn ghost color-btn',
-      title: 'Color',
-      'aria-label': 'Change color',
-      'aria-haspopup': 'listbox',
-      onclick: () => {
-        if (!pop.classList.contains('hidden')) return close();
-        fill();
-        pop.classList.remove('hidden');
-        document.addEventListener('mousedown', outside, true);
-        document.addEventListener('keydown', onKey, true);
-        (pop.querySelector('.swatch.on') as HTMLElement | null)?.focus();
-      },
-    },
-    dot,
-  );
-  const wrap = h('span', { class: 'color-wrap' }, trigger, pop);
-  return wrap;
-}
-
-function applyPreset(p: Participant, presetId: string): void {
-  const pr = presets.find((x) => x.id === presetId);
-  if (!pr || !meeting) return;
-  if (!p.name.trim()) renameToSeat(p);
-  p.role = pr.role;
-  p.persona = pr.persona;
-  renderSetup();
-  draftChanged();
 }
 
 /** Names an invitee after its seat, "Claude - Opus 5.5", unique in the meeting. */
@@ -911,31 +337,19 @@ function renameToSeat(p: Participant): void {
   p.name = uniqueName(seatName(providerInfo(p.provider), p.provider, p.model), others);
 }
 
-function providerOptions(current?: ProviderId): { value: string; label: string; title?: string }[] {
-  const out: { value: string; label: string; title?: string }[] = providers.map((x) => ({ value: x.id, label: x.available ? x.brand : `${x.brand} (not found)`, title: x.label }));
-  if (current && !providers.some((x) => x.id === current)) out.push({ value: current, label: `${current} (removed)` });
-  return out;
-}
-
-function newId(): string {
-  try {
-    return 'p-' + crypto.randomUUID().slice(0, 8);
-  } catch {
-    return 'p-' + Math.random().toString(36).slice(2, 10);
-  }
-}
-
-function addInvitee(provider: ProviderId, model: string): void {
+function addInvitee(provider: ProviderId, model?: string, presetId?: string): Participant | string {
   const m = meeting!;
-  if (aiList().length >= MAX_INVITEES) return;
-  const usedPersonas = new Set(m.participants.map((p) => p.persona));
-  const preset = presets.find((x) => !usedPersonas.has(x.persona)) ?? presets[aiList().length % presets.length];
+  if (aiList().length >= MAX_INVITEES) return `Up to ${MAX_INVITEES} AI invitees can sit at the table.`;
   const prov = providerInfo(provider);
+  if (!prov) return `There is no provider called "${provider}".`;
+  const mdl = model ?? prov.suggestedModel;
+  const used = new Set(m.participants.map((p) => p.persona));
+  const preset =
+    presets.find((x) => x.id === presetId) ?? presets.find((x) => !used.has(x.persona)) ?? presets[aiList().length % presets.length];
   const color =
     PARTICIPANT_COLORS.find((c) => !m.participants.some((p) => p.color === c)) ??
     PARTICIPANT_COLORS[m.participants.length % PARTICIPANT_COLORS.length];
-  const efforts = prov?.models.find((x) => x.id === model)?.efforts ?? prov?.efforts ?? [];
-  const effort = prov?.suggestedEffort && efforts.includes(prov.suggestedEffort) ? prov.suggestedEffort : '';
+  const efforts = prov.models.find((x) => x.id === mdl)?.efforts ?? prov.efforts;
   const p: Participant = {
     id: newId(),
     kind: 'ai',
@@ -943,486 +357,741 @@ function addInvitee(provider: ProviderId, model: string): void {
     role: preset?.role ?? '',
     persona: preset?.persona ?? '',
     provider,
-    model,
-    effort,
+    model: mdl,
+    effort: prov.suggestedEffort && efforts.includes(prov.suggestedEffort) ? prov.suggestedEffort : '',
     color,
   };
   renameToSeat(p);
   m.participants.push(p);
   if (!m.settings.chairId) m.settings.chairId = p.id;
-  renderSetup();
   draftChanged();
+  renderAll();
+  return p;
 }
 
 function removeInvitee(id: string): void {
   const m = meeting!;
   m.participants = m.participants.filter((p) => p.id !== id);
   if (m.settings.chairId === id) m.settings.chairId = aiList()[0]?.id ?? '';
-  renderSetup();
+  if (expanded === id) expanded = undefined;
+  draftChanged();
+  renderAll();
+}
+
+function setProvider(p: Participant, providerId: string): void {
+  const np = providerInfo(providerId);
+  const auto = isAutoName(p, providerInfo(p.provider));
+  p.provider = providerId;
+  p.model = np?.suggestedModel ?? '';
+  p.effort = np?.suggestedEffort && effortsFor(p).includes(np.suggestedEffort) ? np.suggestedEffort : '';
+  if (auto) renameToSeat(p);
   draftChanged();
 }
 
-/** What the "+" card is set to, kept across re-renders. */
-const adding = { provider: '', model: '' };
+function setModel(p: Participant, model: string): void {
+  const auto = isAutoName(p, providerInfo(p.provider));
+  p.model = model;
+  if (p.effort && !effortsFor(p).includes(p.effort)) p.effort = '';
+  if (auto) renameToSeat(p);
+  draftChanged();
+}
 
-/** The last card in the grid: pick a provider and model, then add an invitee with them. */
-function addCard(): HTMLElement {
-  const full = aiList().length >= MAX_INVITEES;
-  if (!providers.some((p) => p.id === adding.provider)) {
-    adding.provider = (providers.find((p) => p.available) ?? providers[0])?.id ?? '';
-    adding.model = providerInfo(adding.provider)?.suggestedModel ?? '';
+function applyPreset(p: Participant, presetId: string): boolean {
+  const pr = presets.find((x) => x.id === presetId);
+  if (!pr) return false;
+  p.role = pr.role;
+  p.persona = pr.persona;
+  draftChanged();
+  return true;
+}
+
+function seatOneOfEach(): void {
+  for (const prov of providers.filter((x) => x.available)) {
+    if (aiList().length >= MAX_INVITEES) break;
+    addInvitee(prov.id);
   }
-  const prov = providerInfo(adding.provider);
-  if (prov && !prov.models.some((x) => x.id === adding.model)) adding.model = prov.suggestedModel;
-  const preview = h('span', { class: 'add-preview' }, `Joins as “${seatName(prov, adding.provider, adding.model)}”`);
-  const modelWrap = h('span', { class: 'effort-wrap' });
-  const fillModels = () => {
-    const pi = providerInfo(adding.provider);
-    modelWrap.replaceChildren(
-      selectEl(
-        (pi?.models ?? []).map((x) => ({ value: x.id, label: x.label, title: x.description })),
-        adding.model,
-        (v) => {
-          adding.model = v;
-          preview.textContent = `Joins as “${seatName(providerInfo(adding.provider), adding.provider, v)}”`;
-        },
-        { 'aria-label': 'Model of the new invitee', disabled: full || !pi?.models.length },
-      ),
-    );
-  };
-  fillModels();
-  return h(
-    'div',
-    { class: `card add-card${full ? ' full' : ''}` },
-    h('div', { class: 'add-head' }, h('span', { class: 'add-plus' }, icon('plus')), h('span', { class: 'add-title' }, 'Invite another')),
-    h(
-      'div',
-      { class: 'add-row' },
-      labeled(
-        'Provider',
-        selectEl(
-          providerOptions(),
-          adding.provider,
-          (v) => {
-            adding.provider = v;
-            adding.model = providerInfo(v)?.suggestedModel ?? '';
-            fillModels();
-            preview.textContent = `Joins as “${seatName(providerInfo(v), v, adding.model)}”`;
-          },
-          { 'aria-label': 'Provider of the new invitee', disabled: full },
-        ),
-      ),
-      labeled('Model', modelWrap),
-    ),
-    h(
-      'div',
-      { class: 'add-foot' },
-      full ? h('span', { class: 'muted small' }, `Up to ${MAX_INVITEES} AI invitees.`) : preview,
-      button('Add', 'plus', () => addInvitee(adding.provider, adding.model), {
-        kind: 'primary',
-        small: true,
-        disabled: full || !adding.provider,
-        title: 'Seat a new invitee with this provider and model',
-      }),
-    ),
-    h(
-      'button',
-      { class: 'linkish', onclick: () => post({ type: 'addProvider' }), title: 'Add GitHub Copilot, other VS Code models, or a command-line tool' },
-      'Missing a provider? Add one…',
-    ),
-  );
 }
 
-function chairSelect(): HTMLSelectElement {
-  const m = meeting!;
+// ---------------------------------------------------------------- finding things by name
+
+function findInvitee(q: string): Participant | string {
+  const s = q.trim().replace(/^@/, '').toLowerCase();
   const ais = aiList();
-  const current = ais.some((p) => p.id === m.settings.chairId) ? m.settings.chairId : (ais[0]?.id ?? '');
-  return selectEl(
-    ais.length ? ais.map((p) => ({ value: p.id, label: p.name || '(unnamed)' })) : [{ value: '', label: 'The first invitee you add' }],
-    current,
-    (v) => {
-      m.settings.chairId = v;
-      draftChanged();
+  if (!s) return 'Name an invitee.';
+  if (/^\d+$/.test(s)) return ais[Number(s) - 1] ?? `There is no invitee number ${s}.`;
+  const exact = ais.find((p) => p.name.toLowerCase() === s);
+  if (exact) return exact;
+  const hits = ais.filter((p) => p.name.toLowerCase().startsWith(s) || p.name.toLowerCase().includes(s));
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) return `"${q}" could be ${hits.map((p) => p.name).join(' or ')}.`;
+  return `Nobody at the table is called "${q}".`;
+}
+
+function findProvider(q: string): ProviderInfo | string {
+  const s = q.trim().toLowerCase();
+  const hit =
+    providers.find((p) => [p.id, p.brand, p.label].some((n) => n.toLowerCase() === s)) ??
+    providers.find((p) => [p.id, p.brand, p.label].some((n) => n.toLowerCase().startsWith(s)));
+  return hit ?? `There is no provider called "${q}". Providers: ${providers.map((p) => p.brand.toLowerCase()).join(', ')}.`;
+}
+
+function findModel(prov: ProviderInfo, q: string): string | { error: string } {
+  const s = q.trim().toLowerCase();
+  if (s === 'default') return '';
+  const hit =
+    prov.models.find((m) => m.id.toLowerCase() === s || m.label.toLowerCase() === s || m.name?.toLowerCase() === s) ??
+    prov.models.find((m) => m.id.toLowerCase().startsWith(s) || m.label.toLowerCase().startsWith(s));
+  if (hit) return hit.id;
+  return { error: `${prov.brand} has no model "${q}". Models: ${prov.models.map(modelToken).join(', ')}.` };
+}
+
+function findPreset(q: string): PersonaPreset | undefined {
+  const s = q.trim().toLowerCase();
+  return (
+    presets.find((p) => p.id === s || p.role.toLowerCase() === s) ??
+    presets.find((p) => p.id.startsWith(s) || p.role.toLowerCase().startsWith(s) || p.role.toLowerCase().includes(s))
+  );
+}
+
+function onOff(q: string | undefined, current: boolean): boolean | { error: string } {
+  const s = (q ?? '').trim().toLowerCase();
+  if (!s || s === 'toggle') return !current;
+  if (['on', 'yes', 'true', '1'].includes(s)) return true;
+  if (['off', 'no', 'false', '0'].includes(s)) return false;
+  return { error: `Use on or off.` };
+}
+
+const modelToken = (m: { id: string }) => m.id || 'default';
+
+// ===================================================================== slash commands
+
+const inviteeOpts = (): Opt[] => aiList().map((p) => ({ value: p.name, detail: p.role, color: p.color }));
+const providerOpts = (): Opt[] =>
+  providers.map((p) => ({
+    value: p.brand.toLowerCase(),
+    label: p.brand.toLowerCase(),
+    detail: `${p.label}${p.available ? '' : p.signedIn === false ? ' · signed out' : ' · not found'}`,
+    color: p.color,
+  }));
+const modelOpts = (prov: ProviderInfo | undefined): Opt[] =>
+  (prov?.models ?? []).map((m) => ({ value: modelToken(m), label: modelToken(m), detail: m.label }));
+const presetOpts = (): Opt[] => presets.map((p) => ({ value: p.id, detail: p.role }));
+const onOffOpts = (): Opt[] => [
+  { value: 'on', detail: 'Turn on' },
+  { value: 'off', detail: 'Turn off' },
+];
+const providerOf = (q: string | undefined): ProviderInfo | undefined => {
+  const r = q ? findProvider(q) : undefined;
+  return typeof r === 'object' ? r : undefined;
+};
+const inviteeOf = (q: string | undefined): Participant | undefined => {
+  const r = q ? findInvitee(q) : undefined;
+  return typeof r === 'object' ? r : undefined;
+};
+
+/** Runs a draft-only change on an invitee, or explains what's wrong. */
+function withInvitee(q: string, fn: (p: Participant) => string): string | { error: string } {
+  const p = findInvitee(q);
+  if (typeof p === 'string') return { error: p };
+  const out = fn(p);
+  renderAll();
+  return out;
+}
+
+const started = () => !!meeting && meeting.status !== 'draft';
+const draftOnly = () => isDraft();
+
+function toggleSetting(key: 'pauseAfterRound' | 'closingStatements' | 'trackAlignment' | 'workspaceAccess', label: string) {
+  return (args: string[]) => {
+    const v = onOff(args[0], meeting!.settings[key]);
+    if (typeof v === 'object') return v;
+    if (key === 'workspaceAccess' && v && !hasWorkspace) return { error: 'Open a folder in VS Code first, or share one with /folder.' };
+    setSettings({ [key]: v });
+    return `${label}: ${v ? 'on' : 'off'}.`;
+  };
+}
+
+const COMMANDS: Command[] = [
+  // ---- the table
+  {
+    name: 'invite',
+    group: 'Invitees',
+    desc: 'Seat an invitee: provider, model and character',
+    available: draftOnly,
+    args: [
+      { name: 'provider', kind: 'word', optional: true, options: providerOpts },
+      { name: 'model', kind: 'word', optional: true, options: (prev) => modelOpts(providerOf(prev[0])) },
+      { name: 'character', kind: 'word', optional: true, options: presetOpts },
+    ],
+    run: ([prov, model, character]) => {
+      const pi = prov ? findProvider(prov) : (providers.find((p) => p.available) ?? providers[0]);
+      if (!pi || typeof pi === 'string') return { error: pi ?? 'No provider is set up. Use /providers.' };
+      let mdl: string | undefined;
+      if (model) {
+        const r = findModel(pi, model);
+        if (typeof r === 'object') return r;
+        mdl = r;
+      }
+      const preset = character ? findPreset(character) : undefined;
+      if (character && !preset) return { error: `No character called "${character}". Try: ${presets.map((p) => p.id).join(', ')}.` };
+      const p = addInvitee(pi.id, mdl, preset?.id);
+      if (typeof p === 'string') return { error: p };
+      return `Seated **${p.name}** as ${p.role || 'an invitee'}.${pi.available ? '' : ` ${pi.label} isn't available yet.`}`;
     },
-    { id: 'chair-select' },
-  );
+  },
+  {
+    name: 'remove',
+    group: 'Invitees',
+    desc: 'Take an invitee off the table',
+    available: draftOnly,
+    args: [{ name: 'invitee', kind: 'invitee', options: inviteeOpts }],
+    run: ([q]) =>
+      withInvitee(q, (p) => {
+        removeInvitee(p.id);
+        return `Removed ${p.name}.`;
+      }),
+  },
+  {
+    name: 'model',
+    group: 'Invitees',
+    desc: "Change an invitee's model",
+    available: draftOnly,
+    args: [
+      { name: 'invitee', kind: 'invitee', options: inviteeOpts },
+      { name: 'model', kind: 'word', options: (prev) => modelOpts(providerInfo(inviteeOf(prev[0])?.provider)) },
+    ],
+    run: ([q, model]) => {
+      const p = findInvitee(q);
+      if (typeof p === 'string') return { error: p };
+      const prov = providerInfo(p.provider);
+      if (!prov) return { error: `${p.name}'s provider is no longer set up.` };
+      const r = findModel(prov, model);
+      if (typeof r === 'object') return r;
+      const before = p.name;
+      setModel(p, r);
+      renderAll();
+      return `${before} now runs on ${modelLabel(p.provider, r)}${p.name !== before ? ` and is called **${p.name}**` : ''}.`;
+    },
+  },
+  {
+    name: 'provider',
+    group: 'Invitees',
+    desc: "Move an invitee to another provider",
+    available: draftOnly,
+    args: [
+      { name: 'invitee', kind: 'invitee', options: inviteeOpts },
+      { name: 'provider', kind: 'word', options: providerOpts },
+    ],
+    run: ([q, prov]) => {
+      const p = findInvitee(q);
+      if (typeof p === 'string') return { error: p };
+      const pi = findProvider(prov);
+      if (typeof pi === 'string') return { error: pi };
+      setProvider(p, pi.id);
+      renderAll();
+      return `${p.name} now runs on ${pi.label}.`;
+    },
+  },
+  {
+    name: 'effort',
+    group: 'Invitees',
+    desc: "Set an invitee's reasoning effort",
+    available: draftOnly,
+    args: [
+      { name: 'invitee', kind: 'invitee', options: inviteeOpts },
+      {
+        name: 'level',
+        kind: 'word',
+        options: (prev) => {
+          const p = inviteeOf(prev[0]);
+          return [{ value: 'default', detail: "The model's own" }, ...(p ? effortsFor(p) : []).map((e) => ({ value: e }))];
+        },
+      },
+    ],
+    run: ([q, level]) =>
+      withInvitee(q, (p) => {
+        const l = level.toLowerCase();
+        if (l === 'default') p.effort = '';
+        else if (effortsFor(p).includes(l)) p.effort = l;
+        else return `${p.name}'s model takes these levels: ${effortsFor(p).join(', ') || 'none'}.`;
+        draftChanged();
+        return `${p.name}: effort ${p.effort || 'default'}.`;
+      }),
+  },
+  {
+    name: 'character',
+    aliases: ['persona'],
+    group: 'Invitees',
+    desc: "Give an invitee a preset character, or describe one",
+    available: draftOnly,
+    args: [
+      { name: 'invitee', kind: 'invitee', options: inviteeOpts },
+      { name: 'preset or description', kind: 'text', options: presetOpts },
+    ],
+    run: ([q, text]) =>
+      withInvitee(q, (p) => {
+        const t = text.trim();
+        const preset = /\s/.test(t) ? undefined : findPreset(t);
+        if (preset) applyPreset(p, preset.id);
+        else {
+          p.persona = t.slice(0, 4000);
+          draftChanged();
+        }
+        return preset ? `${p.name} is now ${preset.role}.` : `${p.name}'s character is updated.`;
+      }),
+  },
+  {
+    name: 'role',
+    group: 'Invitees',
+    desc: "Change an invitee's role, e.g. CTO",
+    available: draftOnly,
+    args: [
+      { name: 'invitee', kind: 'invitee', options: inviteeOpts },
+      { name: 'role', kind: 'text' },
+    ],
+    run: ([q, role]) =>
+      withInvitee(q, (p) => {
+        p.role = role.trim().slice(0, 80);
+        draftChanged();
+        return `${p.name}: ${p.role}.`;
+      }),
+  },
+  {
+    name: 'rename',
+    group: 'Invitees',
+    desc: 'Rename an invitee',
+    available: draftOnly,
+    args: [
+      { name: 'invitee', kind: 'invitee', options: inviteeOpts },
+      { name: 'new name', kind: 'text' },
+    ],
+    run: ([q, name]) =>
+      withInvitee(q, (p) => {
+        const n = name.trim().slice(0, 60);
+        if (meeting!.participants.some((o) => o.id !== p.id && o.name.toLowerCase() === n.toLowerCase())) return `Someone is already called ${n}.`;
+        const before = p.name;
+        p.name = n;
+        draftChanged();
+        return `${before} is now **${n}**.`;
+      }),
+  },
+  {
+    name: 'test',
+    group: 'Invitees',
+    desc: 'Ask an invitee to introduce themselves, to check its model works',
+    args: [{ name: 'invitee', kind: 'invitee', options: inviteeOpts }],
+    run: ([q]) => {
+      const p = findInvitee(q);
+      if (typeof p === 'string') return { error: p };
+      post({ type: 'testParticipant', participant: p });
+      return `Asking ${p.name} to introduce themselves…`;
+    },
+  },
+  {
+    name: 'me',
+    group: 'Invitees',
+    desc: 'Your stake or perspective; the invitees will know it',
+    available: draftOnly,
+    args: [{ name: 'stake', kind: 'text' }],
+    run: ([text]) => {
+      const me = human();
+      if (!me) return { error: 'There is no host seat.' };
+      me.persona = text.trim().slice(0, 4000);
+      draftChanged();
+      return 'The invitees will know your stake.';
+    },
+  },
+  {
+    name: 'name',
+    group: 'Invitees',
+    desc: 'Your name in this meeting',
+    available: draftOnly,
+    args: [{ name: 'your name', kind: 'text' }],
+    run: ([text]) => {
+      const me = human();
+      if (!me) return { error: 'There is no host seat.' };
+      me.name = text.trim().slice(0, 60);
+      draftChanged();
+      return `You are **${me.name}** in this meeting.`;
+    },
+  },
+  {
+    name: 'invitees',
+    aliases: ['table'],
+    group: 'Invitees',
+    desc: 'Open the Invitees window',
+    run: () => openPop('invitees'),
+  },
+  // ---- the dilemma
+  {
+    name: 'title',
+    group: 'Dilemma',
+    desc: 'Name the meeting',
+    args: [{ name: 'title', kind: 'text' }],
+    run: ([t]) => {
+      setTitle(t);
+      return `Title: ${meeting!.title}`;
+    },
+  },
+  {
+    name: 'background',
+    aliases: ['context'],
+    group: 'Dilemma',
+    desc: 'Facts, numbers or earlier decisions everyone should know',
+    available: draftOnly,
+    args: [{ name: 'text', kind: 'text' }],
+    run: ([t]) => {
+      meeting!.context = t.trim();
+      draftChanged();
+      renderTranscript();
+      return meeting!.context ? 'Background noted.' : 'Background cleared.';
+    },
+  },
+  {
+    name: 'start',
+    group: 'Dilemma',
+    desc: 'Start the meeting on the dilemma you wrote',
+    available: draftOnly,
+    run: () => startMeeting(''),
+  },
+  // ---- how the meeting runs
+  {
+    name: 'rounds',
+    group: 'Meeting',
+    desc: 'How many times everyone speaks',
+    args: [{ name: '1-12', kind: 'word', options: () => Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1) })) }],
+    run: ([n]) => {
+      const v = Math.round(Number(n));
+      if (!(v >= 1 && v <= 12)) return { error: 'Rounds go from 1 to 12.' };
+      setSettings({ rounds: v });
+      return `${v} discussion round${v === 1 ? '' : 's'}.`;
+    },
+  },
+  {
+    name: 'length',
+    group: 'Meeting',
+    desc: 'Answer length: brief, standard or detailed',
+    args: [
+      {
+        name: 'brief|standard|detailed',
+        kind: 'word',
+        options: () => (['brief', 'standard', 'detailed'] as const).map((v) => ({ value: v, detail: `~${LENGTH_WORDS[v]} words` })),
+      },
+    ],
+    run: ([v]) => {
+      const l = (['brief', 'standard', 'detailed'] as const).find((x) => x.startsWith(v.toLowerCase()));
+      if (!l) return { error: 'Use brief, standard or detailed.' };
+      setSettings({ responseLength: l });
+      return `${cap(l)} answers (~${LENGTH_WORDS[l]} words).`;
+    },
+  },
+  {
+    name: 'order',
+    group: 'Meeting',
+    desc: 'Speaking order: fixed or shuffle',
+    args: [
+      {
+        name: 'fixed|shuffle',
+        kind: 'word',
+        options: () => [
+          { value: 'fixed', detail: 'Same order every round' },
+          { value: 'shuffle', detail: 'Shuffle every round' },
+        ],
+      },
+    ],
+    run: ([v]) => {
+      const o = v.toLowerCase().startsWith('s') ? 'shuffle' : v.toLowerCase().startsWith('f') ? 'fixed' : undefined;
+      if (!o) return { error: 'Use fixed or shuffle.' };
+      setSettings({ turnOrder: o });
+      return o === 'fixed' ? 'Same order every round.' : 'Shuffled every round.';
+    },
+  },
+  {
+    name: 'chair',
+    group: 'Meeting',
+    desc: 'Who writes the conclusion',
+    args: [{ name: 'invitee', kind: 'invitee', options: inviteeOpts }],
+    run: ([q]) => {
+      const p = findInvitee(q);
+      if (typeof p === 'string') return { error: p };
+      setSettings({ chairId: p.id });
+      return `${p.name} will write the conclusion.`;
+    },
+  },
+  {
+    name: 'floor',
+    group: 'Meeting',
+    desc: 'Give me the floor after each round (off: run on its own)',
+    args: [{ name: 'on|off', kind: 'word', optional: true, options: onOffOpts }],
+    run: toggleSetting('pauseAfterRound', 'The floor after each round'),
+  },
+  {
+    name: 'closing',
+    group: 'Meeting',
+    desc: 'Closing statements before the conclusion',
+    args: [{ name: 'on|off', kind: 'word', optional: true, options: onOffOpts }],
+    run: toggleSetting('closingStatements', 'Closing statements'),
+  },
+  {
+    name: 'automap',
+    group: 'Meeting',
+    desc: 'Map the alignment after each round',
+    args: [{ name: 'on|off', kind: 'word', optional: true, options: onOffOpts }],
+    run: toggleSetting('trackAlignment', 'Alignment maps after each round'),
+  },
+  {
+    name: 'workspace',
+    group: 'Meeting',
+    desc: 'Let invitees read this workspace (read-only)',
+    args: [{ name: 'on|off', kind: 'word', optional: true, options: onOffOpts }],
+    run: toggleSetting('workspaceAccess', 'Reading this workspace'),
+  },
+  {
+    name: 'settings',
+    group: 'Meeting',
+    desc: 'Open the meeting settings window',
+    run: () => openPop('settings'),
+  },
+  // ---- files
+  {
+    name: 'attach',
+    group: 'Files',
+    desc: 'Attach files (you can also drop or paste them)',
+    run: () => {
+      post({ type: 'attachFiles' });
+    },
+  },
+  {
+    name: 'folder',
+    group: 'Files',
+    desc: 'Let every invitee open and search a folder (read-only)',
+    run: () => {
+      post({ type: 'addFolders' });
+    },
+  },
+  {
+    name: 'selection',
+    group: 'Files',
+    desc: 'Attach the text selected in the editor',
+    run: () => {
+      post({ type: 'attachSelection' });
+    },
+  },
+  {
+    name: 'files',
+    group: 'Files',
+    desc: 'Open the attachments window',
+    run: () => openPop('files'),
+  },
+  // ---- in the meeting
+  {
+    name: 'ask',
+    group: 'In the meeting',
+    desc: 'Give an invitee the floor next',
+    available: started,
+    args: [{ name: 'invitee', kind: 'invitee', options: inviteeOpts }],
+    run: ([q]) => {
+      const p = findInvitee(q);
+      if (typeof p === 'string') return { error: p };
+      post({ type: 'ask', participantId: p.id });
+      return `${p.name} speaks next.`;
+    },
+  },
+  { name: 'continue', group: 'In the meeting', desc: 'Resume, or start the next round', available: started, run: () => void post({ type: 'continue' }) },
+  { name: 'pause', group: 'In the meeting', desc: 'Stop after the current speaker', available: started, run: () => void post({ type: 'pause' }) },
+  { name: 'stop', group: 'In the meeting', desc: 'Cut the current speaker off now (Esc)', available: started, run: () => void post({ type: 'stop' }) },
+  { name: 'conclude', group: 'In the meeting', desc: 'Closing statements, then the conclusion', available: started, run: () => void post({ type: 'conclude' }) },
+  {
+    name: 'retry',
+    group: 'In the meeting',
+    desc: 'Run the failed turn again',
+    available: started,
+    run: () => {
+      const err = [...meeting!.messages].reverse().find((x) => x.kind === 'error' && x.retry);
+      if (!err) return { error: 'Nothing failed.' };
+      post({ type: 'retry', messageId: err.id });
+      return undefined;
+    },
+  },
+  {
+    name: 'reopen',
+    group: 'In the meeting',
+    desc: 'Reopen a concluded meeting',
+    available: () => meeting?.status === 'concluded',
+    run: () => void post({ type: 'reopen' }),
+  },
+  {
+    name: 'align',
+    aliases: ['alignment'],
+    group: 'In the meeting',
+    desc: 'Jump to the latest alignment map',
+    available: started,
+    run: () => {
+      const cards = els?.list.querySelectorAll('.align-card');
+      const last = cards?.[cards.length - 1];
+      if (!last) return { error: 'Nothing is mapped yet. Maps appear in the chat after each round; /map makes the missing ones.' };
+      last.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return undefined;
+    },
+  },
+  {
+    name: 'map',
+    group: 'In the meeting',
+    desc: 'Map the alignment for stages that have no map',
+    available: started,
+    run: () => {
+      post({ type: 'analyze' });
+      return 'Mapping the alignment…';
+    },
+  },
+  {
+    name: 'setup',
+    group: 'In the meeting',
+    desc: 'Back to the setup (before anyone has spoken)',
+    available: started,
+    run: () => void post({ type: 'editSetup' }),
+  },
+  // ---- session
+  { name: 'new', group: 'Session', desc: 'Start a new meeting', run: () => void post({ type: 'newMeeting' }) },
+  { name: 'history', group: 'Session', desc: 'Open a past meeting', run: () => void post({ type: 'history' }) },
+  { name: 'export', aliases: ['minutes'], group: 'Session', desc: 'Save the minutes as Markdown', available: started, run: () => void post({ type: 'exportMinutes' }) },
+  { name: 'duplicate', group: 'Session', desc: 'New meeting with the same setup', run: () => void post({ type: 'duplicate' }) },
+  {
+    name: 'copy',
+    group: 'Session',
+    desc: 'Copy the conclusion',
+    available: () => !!meeting?.conclusion,
+    run: () => void post({ type: 'copyText', text: meeting!.conclusion ?? '' }),
+  },
+  { name: 'providers', group: 'Session', desc: 'Sign in or out, add or remove providers', run: () => openPop('providers') },
+  { name: 'help', group: 'Session', desc: 'List the commands', run: () => helpText() },
+];
+
+function helpText(): string {
+  const groups = new Map<string, Command[]>();
+  for (const c of COMMANDS) {
+    if (c.available?.() === false) continue;
+    groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
+  }
+  const out: string[] = [];
+  for (const [g, list] of groups) {
+    out.push(`**${g}**`, '', ...list.map((c) => `- \`${usage(c)}\` ${c.desc}`), '');
+  }
+  out.push('Invitees can be named in part or by number: `/model 2 sonnet`. Write `@name` in a remark to ask one invitee.');
+  return out.join('\n');
 }
 
-function refreshChairSelect(): void {
-  const old = document.getElementById('chair-select');
-  if (old) old.replaceWith(chairSelect());
-}
-
-function toggle(label: string, hint: string, checked: boolean, onChange: (v: boolean) => void, disabled = false): HTMLElement {
-  return h(
-    'label',
-    { class: `toggle${disabled ? ' disabled' : ''}` },
-    h('input', {
-      type: 'checkbox',
-      checked: checked && !disabled,
-      disabled,
-      onchange: (e: Event) => onChange((e.target as HTMLInputElement).checked),
-    }),
-    h('span', { class: 'switch' }),
-    h('span', { class: 'toggle-text' }, h('span', { class: 'toggle-label' }, label), h('span', { class: 'hint' }, hint)),
-  );
-}
-
-function settingsBlock(): HTMLElement {
-  const s = meeting!.settings;
-  return h(
-    'div',
-    { class: 'settings' },
-    h(
-      'div',
-      { class: 'settings-grid' },
-      labeled(
-        'Discussion rounds',
-        selectEl(
-          Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
-          String(s.rounds),
-          (v) => {
-            s.rounds = Number(v);
-            draftChanged();
-          },
-        ),
-      ),
-      labeled(
-        'Answer length',
-        selectEl(
-          [
-            { value: 'brief', label: `Brief (~${LENGTH_WORDS.brief} words)` },
-            { value: 'standard', label: `Standard (~${LENGTH_WORDS.standard} words)` },
-            { value: 'detailed', label: `Detailed (~${LENGTH_WORDS.detailed} words)` },
-          ],
-          s.responseLength,
-          (v) => {
-            s.responseLength = v as typeof s.responseLength;
-            draftChanged();
-          },
-        ),
-      ),
-      labeled(
-        'Speaking order',
-        selectEl(
-          [
-            { value: 'fixed', label: 'Same order every round' },
-            { value: 'shuffle', label: 'Shuffle every round' },
-          ],
-          s.turnOrder,
-          (v) => {
-            s.turnOrder = v as typeof s.turnOrder;
-            draftChanged();
-          },
-        ),
-      ),
-      labeled('Conclusion written by', chairSelect()),
-    ),
-    toggle(
-      'Give me the floor after each round',
-      'The meeting waits for you between rounds. Turn this off to let the invitees run all rounds and the conclusion on their own; you can still interject at any time.',
-      s.pauseAfterRound,
-      (v) => {
-        s.pauseAfterRound = v;
-        draftChanged();
-      },
-    ),
-    toggle(
-      'Closing statements',
-      'Before the conclusion, each invitee states a final recommendation and how confident they are.',
-      s.closingStatements,
-      (v) => {
-        s.closingStatements = v;
-        draftChanged();
-      },
-    ),
-    toggle(
-      'Map the alignment after each round',
-      "After each round and after the conclusion, the conclusion writer's model maps where everyone stands and how far their positions overlap, for the Alignment charts. One short extra call each time.",
-      s.trackAlignment,
-      (v) => {
-        s.trackAlignment = v;
-        draftChanged();
-      },
-    ),
-    toggle(
-      'Invitees may read this workspace',
-      hasWorkspace
-        ? 'Read-only: they can open and search files in the first workspace folder to ground their arguments. Turns get slower. To share other folders, use Add folder… above.'
-        : 'Open a folder in VS Code to use this, or use Add folder… above.',
-      s.workspaceAccess,
-      (v) => {
-        s.workspaceAccess = v;
-        refreshFolderWarnings();
-        draftChanged();
-      },
-      !hasWorkspace,
-    ),
-  );
-}
-
-function startMeeting(): void {
-  const m = meeting!;
-  const errors = validateMeeting(m, providers);
-  const box = document.getElementById('setup-errors');
-  box?.replaceChildren(...errors.map((e) => h('div', null, e)));
-  if (errors.length) {
-    box?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+function runCommand(text: string): void {
+  const parsed = parse(COMMANDS, text);
+  const echo = text.trim();
+  const cmd = parsed.cmd;
+  if (!cmd) {
+    notice(`Unknown command \`/${parsed.name}\`. Type \`/help\` for the list.`, 'error', { echo });
     return;
   }
-  if (draftTimer) {
-    clearTimeout(draftTimer);
-    draftTimer = undefined;
+  if (cmd.available?.() === false) {
+    notice(isDraft() ? `\`/${cmd.name}\` works once the meeting has started.` : `\`/${cmd.name}\` only works before the meeting starts.`, 'error', { echo });
+    return;
   }
-  post({ type: 'start', meeting: m });
+  const args = argsOf(parsed);
+  // The last argument may be free text: take everything typed for it.
+  const specs = cmd.args ?? [];
+  if (specs.length && specs[specs.length - 1].kind === 'text' && parsed.index === specs.length - 1) {
+    args[specs.length - 1] = parsed.partial.trim();
+  }
+  const missing = missingArg(cmd, args);
+  if (missing) {
+    notice(missing, 'error', { echo });
+    return;
+  }
+  const res = cmd.run(args);
+  if (res && typeof res === 'object') notice(res.error, 'error', { echo });
+  else if (typeof res === 'string') notice(res, 'info', { echo });
 }
 
-// ===================================================================== meeting room
+// ===================================================================== the shell
 
-interface RoomEls {
+interface Els {
+  head: HTMLElement;
   title: HTMLElement;
   status: HTMLElement;
   round: HTMLElement;
-  actions: HTMLElement;
-  people: HTMLElement;
+  headActions: HTMLElement;
   transcript: HTMLElement;
   list: HTMLElement;
   liveSlot: HTMLElement;
   floor: HTMLElement;
-  textarea: HTMLTextAreaElement;
-  hint: HTMLElement;
-  pending: HTMLElement;
-  mention: HTMLElement;
-  tabs: HTMLElement;
-  alignView: HTMLElement;
+  queued: HTMLElement;
+  activity: HTMLElement;
+  pop: HTMLElement;
+  menu: HTMLElement;
+  box: HTMLElement;
+  chips: HTMLElement;
+  ta: HTMLTextAreaElement;
+  left: HTMLElement;
+  right: HTMLElement;
 }
-let room: RoomEls | undefined;
-let roomView: 'discussion' | 'alignment' = 'discussion';
+let els: Els | undefined;
 
 const alignDeps: AlignDeps = {
   h,
   avatar: (p) => avatar(p),
-  button: (label, iconName, onclick, opts) => button(label, iconName as keyof typeof ICONS | null, onclick, opts),
+  button: (label, iconName, onclick, opts) => button(label, iconName as IconName | null, onclick, opts),
   post,
 };
-const rendered = new Map<string, { key: string; el: HTMLElement }>();
-let agendaEl: HTMLDetailsElement | undefined;
-let agendaKey = '';
 
-function buildRoom(): void {
-  const title = h('h1', { class: 'room-title' });
+function build(): void {
+  const title = h('h1', { class: 'chat-title' });
   const status = h('span', { class: 'status-chip' });
   const round = h('span', { class: 'round-label' });
-  const actions = h('div', { class: 'room-actions' });
-  const people = h('div', { class: 'people' });
+  const headActions = h('div', { class: 'head-actions' });
+  const head = h(
+    'header',
+    { class: 'chat-head' },
+    logo(true),
+    h('div', { class: 'title-block' }, title, h('div', { class: 'subline' }, status, round)),
+    headActions,
+  );
   const list = h('div', { class: 'messages' });
   const liveSlot = h('div', { class: 'live-slot' });
   const floor = h('div', { class: 'floor-slot' });
   const transcript = h('main', { class: 'transcript' }, h('div', { class: 'transcript-inner' }, list, liveSlot, floor));
-  const alignView = h('main', { class: 'align-view hidden' });
-  const tabs = h('div', { class: 'view-tabs', role: 'tablist', 'aria-label': 'View' });
-  const textarea = h('textarea', {
-    class: 'composer-input',
-    rows: 1,
-    placeholder: 'Speak to the room… @name asks someone',
-    title: 'Enter sends · Shift+Enter adds a line · @name puts your question to one invitee',
-  });
-  const mention = h('div', { class: 'mention-box hidden' });
-  const pending = h('div', { class: 'pending' });
-  const hint = h('div', { class: 'composer-hint' });
-  const composer = h(
-    'footer',
-    { class: 'composer' },
-    h(
-      'div',
-      { class: 'composer-inner' },
-      pending,
-      mention,
-      h('div', { class: 'composer-row' }, textarea, button('Send', 'send', sendRemark, { kind: 'primary', title: 'Send (Enter)' })),
-      hint,
-    ),
-  );
-  const head = h(
-    'header',
-    { class: 'room-head' },
-    h('div', { class: 'title-row' }, logo(true), h('div', { class: 'title-block' }, title, h('div', { class: 'subline' }, status, round)), tabs, actions),
-    people,
-  );
-  app.replaceChildren(h('div', { class: 'room' }, head, transcript, alignView, composer));
-  room = { title, status, round, actions, people, transcript, list, liveSlot, floor, textarea, hint, pending, mention, tabs, alignView };
+
+  const ta = h('textarea', { class: 'composer-input', rows: 1, 'aria-label': 'Message' });
+  const chips = h('div', { class: 'chips' });
+  const left = h('div', { class: 'tb-left' });
+  const right = h('div', { class: 'tb-right' });
+  const box = h('div', { class: 'box' }, chips, ta, h('div', { class: 'toolbar' }, left, right));
+  const queued = h('div', { class: 'queued' });
+  const activity = h('div', { class: 'activity' });
+  const popEl = h('div', { class: 'pop hidden', role: 'dialog' });
+  const menu = h('div', { class: 'menu hidden', role: 'listbox' });
+  const composer = h('footer', { class: 'composer' }, h('div', { class: 'composer-inner' }, popEl, menu, queued, activity, box));
+
+  const root = h('div', { class: 'chat' }, head, transcript, composer);
+  app.replaceChildren(root);
+  els = { head, title, status, round, headActions, transcript, list, liveSlot, floor, queued, activity, pop: popEl, menu, box, chips, ta, left, right };
   rendered.clear();
-  agendaEl = undefined;
-  setupComposer(textarea);
-  renderTranscript(true);
-  updateRoomChrome();
-  renderLive();
+  setupComposer(ta, box, root);
+  const saved = savedText();
+  ta.value = saved;
+  autoGrow(ta);
+  renderAll(true);
   scrollToBottom();
 }
 
-function isNearBottom(): boolean {
-  const t = room?.transcript;
-  return !t || t.scrollHeight - t.scrollTop - t.clientHeight < 140;
+function renderAll(forceScroll = false): void {
+  if (!els || !meeting) return;
+  document.body.classList.toggle('drafting', isDraft());
+  renderChrome();
+  renderTranscript(forceScroll);
+  renderLive();
+  renderFloor();
+  renderChips();
+  if (pop) renderPop();
 }
 
-function scrollToBottom(): void {
-  const t = room?.transcript;
-  if (t) t.scrollTop = t.scrollHeight;
-}
-
-function agendaCard(): HTMLElement {
-  const m = meeting!;
-  const key = `${m.agenda}\u0000${m.context}\u0000${m.attachments.map((a) => a.name).join(',')}`;
-  if (agendaEl && key === agendaKey) return agendaEl;
-  const open = agendaEl ? agendaEl.open : true;
-  agendaKey = key;
-  agendaEl = h(
-    'details',
-    { class: 'agenda', open },
-    h('summary', null, h('span', { class: 'agenda-label' }, 'The dilemma'), h('span', { class: 'agenda-peek' }, truncate(m.agenda, 140))),
-    h('div', { class: 'md', html: md(m.agenda) }),
-    m.context.trim() ? h('div', { class: 'agenda-bg' }, h('div', { class: 'mini-label' }, 'Background'), h('div', { class: 'md', html: md(m.context) })) : null,
-    m.attachments.length
-      ? h('div', { class: 'attachments' }, ...m.attachments.map((a) => h('span', { class: 'chip', title: a.path }, icon('clip'), a.name)))
-      : null,
-  );
-  return agendaEl;
-}
-
-function timeText(msg: MeetingMessage): string {
-  const t = new Date(msg.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return msg.durationMs ? `${t} · ${(msg.durationMs / 1000).toFixed(msg.durationMs < 10000 ? 1 : 0)} s` : t;
-}
-
-function detailsText(msg: MeetingMessage): string {
-  const parts: string[] = [new Date(msg.ts).toLocaleString()];
-  if (msg.model) parts.push(`model: ${msg.model}`);
-  if (msg.durationMs) parts.push(`took ${(msg.durationMs / 1000).toFixed(1)} s`);
-  if (msg.tokens) parts.push(`${msg.tokens.toLocaleString()} tokens`);
-  if (msg.costUsd) parts.push(`≈ $${msg.costUsd.toFixed(4)} (API-equivalent)`);
-  return parts.join('\n');
-}
-
-function messageEl(msg: MeetingMessage): HTMLElement {
-  if (msg.kind === 'system') return h('div', { class: 'divider' }, h('span', null, msg.text));
-  const p = participantById(msg.speakerId);
-  const color = p?.color ?? '#888888';
-  if (msg.kind === 'conclusion') {
-    return h(
-      'section',
-      { class: 'conclusion', style: { '--c': color } },
-      h(
-        'div',
-        { class: 'conclusion-head' },
-        h('span', { class: 'conclusion-icon' }, icon('flag')),
-        h('div', { class: 'grow' }, h('h2', null, 'Conclusion'), h('div', { class: 'conclusion-by' }, `Written by ${p?.name ?? 'the chair'}`, seatBadge(p, msg.model))),
-        button('Copy', 'copy', () => post({ type: 'copyText', text: msg.text }), { small: true }),
-        button('Export minutes', 'download', () => post({ type: 'exportMinutes' }), { small: true }),
-      ),
-      h('div', { class: 'md', html: md(msg.text) }),
-    );
-  }
-  if (msg.kind === 'error') {
-    return h(
-      'article',
-      { class: 'msg error', style: { '--c': color } },
-      avatar(p),
-      h(
-        'div',
-        { class: 'body' },
-        h('div', { class: 'meta' }, h('span', { class: 'name' }, p?.name ?? 'Invitee'), seatBadge(p), h('span', { class: 'tag err' }, "couldn't respond")),
-        h('div', { class: 'text error-text' }, msg.text),
-        h('div', { class: 'msg-actions' }, button('Retry', 'refresh', () => post({ type: 'retry', messageId: msg.id }), { small: true })),
-      ),
-    );
-  }
-  const human = p?.kind === 'human';
-  return h(
-    'article',
-    { class: `msg ${human ? 'human' : 'ai'} ${msg.kind}`, style: { '--c': color } },
-    avatar(p),
-    h(
-      'div',
-      { class: 'body' },
-      h(
-        'div',
-        { class: 'meta' },
-        h('span', { class: 'name' }, p?.name ?? 'Unknown'),
-        p?.role ? h('span', { class: 'role' }, p.role) : null,
-        human ? h('span', { class: 'badge-you' }, 'You') : seatBadge(p, msg.model),
-        msg.kind === 'closing' ? h('span', { class: 'tag' }, 'Closing statement') : null,
-        msg.interrupted ? h('span', { class: 'tag warn' }, 'cut off') : null,
-        h('span', { class: 'time', title: detailsText(msg) }, timeText(msg)),
-      ),
-      h('div', { class: 'text md', html: md(msg.text) }),
-    ),
-  );
-}
-
-function renderTranscript(forceScroll = false): void {
-  if (!room || !meeting) return;
-  const stick = forceScroll || isNearBottom();
-  const nodes: HTMLElement[] = [agendaCard()];
-  for (const msg of meeting.messages) {
-    const key = `${msg.kind}|${msg.text.length}|${msg.interrupted ? 1 : 0}|${msg.model ?? ''}`;
-    let entry = rendered.get(msg.id);
-    if (!entry || entry.key !== key) {
-      entry = { key, el: messageEl(msg) };
-      rendered.set(msg.id, entry);
-    }
-    nodes.push(entry.el);
-  }
-  room.list.replaceChildren(...nodes);
-  if (live && meeting.messages.some((x) => x.id === live!.messageId)) {
-    live = undefined;
-    renderLive();
-  }
-  if (stick) scrollToBottom();
-}
-
-let liveFrame = 0;
-function scheduleLive(): void {
-  if (liveFrame) return;
-  liveFrame = requestAnimationFrame(() => {
-    liveFrame = 0;
-    renderLive();
-  });
-}
-
-function activityText(p: Participant | undefined, kind: TurnKind): string {
-  const name = p?.name ?? 'The invitee';
-  const activity = session?.speakingId === p?.id ? session?.activity : undefined;
-  if (activity && activity !== 'thinking') return `${name} is ${activity}…`;
-  if (kind === 'conclusion') return `${name} is writing the conclusion…`;
-  return `${name} is thinking…`;
-}
-
-function renderLive(): void {
-  if (!room) return;
-  const stick = isNearBottom();
-  if (!live) {
-    room.liveSlot.replaceChildren();
-    return;
-  }
-  const p = participantById(live.participantId);
-  const tag = live.kind === 'conclusion' ? 'Writing the conclusion' : live.kind === 'closing' ? 'Closing statement' : null;
-  const body = live.text
-    ? h('div', { class: 'text md streaming', html: md(live.text) })
-    : h('div', { class: 'typing' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', null, activityText(p, live.kind)));
-  room.liveSlot.replaceChildren(
-    h(
-      'article',
-      { class: 'msg ai live', style: { '--c': p?.color ?? '#888888' } },
-      avatar(p, true),
-      h(
-        'div',
-        { class: 'body' },
-        h('div', { class: 'meta' }, h('span', { class: 'name' }, p?.name ?? 'Invitee'), p?.role ? h('span', { class: 'role' }, p.role) : null, seatBadge(p), tag ? h('span', { class: 'tag' }, tag) : null),
-        body,
-      ),
-    ),
-  );
-  if (stick) scrollToBottom();
-}
+// ---------------------------------------------------------------- header, toolbar, activity
 
 function statusInfo(): { text: string; cls: string } {
   const m = meeting!;
@@ -1443,138 +1112,1264 @@ function roundText(): string {
   return m.round <= m.settings.rounds ? `Round ${m.round} of ${m.settings.rounds}` : `Extra round ${m.round}`;
 }
 
-function personChip(p: Participant): HTMLElement {
+function renderChrome(): void {
+  if (!els || !meeting) return;
+  const m = meeting;
+  if (!isDraft()) {
+    els.title.textContent = displayTitle(m);
+    els.title.title = displayTitle(m);
+    const st = statusInfo();
+    els.status.className = `status-chip ${st.cls}`;
+    els.status.textContent = st.text;
+    els.round.textContent = roundText();
+    els.headActions.replaceChildren(
+      button('', 'download', () => post({ type: 'exportMinutes' }), { kind: 'ghost', title: 'Export the minutes as Markdown' }),
+      button('', 'copy', () => post({ type: 'duplicate' }), { kind: 'ghost', title: 'New meeting with the same setup' }),
+    );
+  }
+  renderToolbar();
+  renderActivity();
+  renderQueued();
+  updatePlaceholder();
+}
+
+function toolIcon(kind: PopKind, iconName: IconName, title: string, badge?: string | number, warn = false): HTMLElement {
+  return h(
+    'button',
+    {
+      class: `tool${pop?.kind === kind ? ' on' : ''}${warn ? ' warn' : ''}`,
+      title,
+      'aria-label': title,
+      'aria-expanded': pop?.kind === kind ? 'true' : 'false',
+      onclick: () => togglePop(kind),
+    },
+    icon(iconName),
+    badge ? h('span', { class: 'badge' }, String(badge)) : null,
+  );
+}
+
+/** One chip per invitee in the bottom row: model and effort, like a model picker. */
+function seatChip(p: Participant): HTMLElement {
   const s = session;
   const speaking = s?.speakingId === p.id;
   const next = !!s?.running && !speaking && s.queue[0] === p.id;
-  const isAi = p.kind === 'ai';
-  const title = isAi
-    ? `${p.name}${p.role ? ` — ${p.role}` : ''}\n${seatText(p)}\n\nClick to give ${p.name} the floor next.${p.persona ? `\n\n${p.persona}` : ''}`
-    : `${p.name} (you)${p.role ? ` — ${p.role}` : ''}`;
+  const prov = providerInfo(p.provider);
+  const broken = isDraft() && (!prov || !prov.available);
+  const tip = [
+    `${p.name}${p.role ? ` — ${p.role}` : ''}`,
+    seatText(p),
+    broken ? (prov ? `${prov.label} isn't available: ${prov.error ?? 'not found'}` : 'Its provider is no longer set up') : '',
+    isDraft() ? 'Click to change the model or character' : speaking ? 'Speaking' : 'Click to see the invitee or give them the floor',
+  ]
+    .filter(Boolean)
+    .join('\n');
   return h(
-    isAi ? 'button' : 'div',
+    'button',
     {
-      class: `person ${p.kind}${speaking ? ' speaking' : ''}`,
+      class: `seat-chip${speaking ? ' speaking' : ''}${next ? ' next' : ''}${broken ? ' broken' : ''}${pop?.kind === 'invitees' && pop.focus === p.id ? ' on' : ''}`,
       style: { '--c': p.color },
-      title,
-      onclick: isAi ? () => post({ type: 'ask', participantId: p.id }) : undefined,
+      title: tip,
+      onclick: () => openPop('invitees', p.id),
     },
-    avatar(p, speaking),
-    h('span', { class: 'person-text' }, h('span', { class: 'person-name' }, p.name), h('span', { class: 'person-sub' }, isAi ? seatText(p) : p.role || 'You')),
-    speaking ? h('span', { class: 'person-state' }, 'speaking') : next ? h('span', { class: 'person-state next' }, 'next') : null,
+    h('span', { class: 'dot' }),
+    h('span', { class: 'seat-model' }, modelName(prov, p.model)),
+    p.effort ? h('span', { class: 'seat-effort' }, cap(p.effort)) : null,
   );
 }
 
-function updateRoomChrome(): void {
-  if (!room || !meeting) return;
+function renderToolbar(): void {
+  if (!els || !meeting) return;
   const m = meeting;
   const s = session;
-  room.title.textContent = displayTitle(m);
-  const st = statusInfo();
-  room.status.className = `status-chip ${st.cls}`;
-  room.status.textContent = st.text;
-  room.round.textContent = roundText();
-
-  const actions: HTMLElement[] = [];
-  if (s?.running) {
-    actions.push(
-      button(s.pauseRequested ? 'Pausing…' : 'Pause', 'pause', () => post({ type: 'pause' }), {
-        disabled: s.pauseRequested,
-        title: 'Stop after the current speaker',
-        small: true,
-      }),
-      button('Stop', 'stop', () => post({ type: 'stop' }), { title: 'Cut the current speaker off now', small: true }),
-    );
-  }
-  if (m.status === 'active' && s?.phase === 'discussion') {
-    actions.push(
-      button('Conclude', 'flag', () => post({ type: 'conclude' }), {
-        title: 'Wrap up: closing statements, then the conclusion',
-        small: true,
-      }),
-    );
-  }
-  actions.push(
-    button('', 'download', () => post({ type: 'exportMinutes' }), { kind: 'ghost', title: 'Export the minutes as Markdown' }),
-    button('', 'copy', () => post({ type: 'duplicate' }), { kind: 'ghost', title: 'New meeting with the same setup' }),
-  );
-  room.actions.replaceChildren(...actions);
-  room.people.replaceChildren(...m.participants.map(personChip));
-  updateComposer();
-  updateFloor();
-  if (live) renderLive();
-  updateViewTabs();
-}
-
-// ----------------------------------------------------------------- discussion / alignment
-
-function setRoomView(view: 'discussion' | 'alignment'): void {
-  roomView = view;
-  updateViewTabs();
-  if (view === 'discussion') scrollToBottom();
-}
-
-function updateViewTabs(): void {
-  if (!room || !meeting) return;
-  const mapped = (meeting.alignment ?? []).filter((x) => !x.error).length;
-  const busy = (session?.analyzing ?? []).length > 0;
-  const tab = (view: 'discussion' | 'alignment', label: string, iconName: keyof typeof ICONS, extra?: Node | null) =>
+  const files = (isDraft() ? m.attachments.length : outgoing.length) + m.folders.length;
+  const missing = providers.filter((p) => !p.available).length;
+  const ais = aiList();
+  els.left.replaceChildren(
+    toolIcon('files', 'clip', 'Attachments and folders', files || undefined),
     h(
       'button',
       {
-        class: `view-tab${roomView === view ? ' on' : ''}`,
-        role: 'tab',
-        'aria-selected': roomView === view ? 'true' : 'false',
-        onclick: () => setRoomView(view),
+        class: 'tool',
+        title: 'Commands (/)',
+        'aria-label': 'Commands',
+        onclick: () => {
+          const ta = els!.ta;
+          if (!ta.value.startsWith('/')) ta.value = '/' + ta.value;
+          ta.focus();
+          ta.setSelectionRange(1, 1);
+          updateMenu();
+        },
       },
-      icon(iconName),
-      label,
-      extra,
-    );
-  room.tabs.replaceChildren(
-    tab('discussion', 'Discussion', 'chat'),
-    tab(
-      'alignment',
-      'Alignment',
-      'overlap',
-      busy ? h('span', { class: 'tab-busy', title: 'Mapping…' }) : mapped ? h('span', { class: 'tab-count' }, String(mapped)) : null,
+      icon('slash'),
+    ),
+    toolIcon('invitees', 'users', 'Invitees', undefined),
+    h(
+      'div',
+      { class: 'seats' },
+      ...ais.map(seatChip),
+      isDraft() && ais.length < MAX_INVITEES
+        ? h(
+            'button',
+            { class: 'seat-chip add', title: 'Invite another', onclick: () => openPop('invitees', 'add') },
+            icon('plus'),
+            h('span', { class: 'seat-model' }, ais.length ? 'Invite' : 'Invite someone'),
+          )
+        : null,
     ),
   );
-  room.transcript.classList.toggle('hidden', roomView !== 'discussion');
-  room.alignView.classList.toggle('hidden', roomView !== 'alignment');
-  if (roomView === 'alignment') {
-    renderAlignment(room.alignView, { meeting, session, participantById }, alignDeps);
+  const auto = !m.settings.pauseAfterRound;
+  const text = els.ta.value.trim();
+  const running = !!s?.running;
+  const stopMode = running && !text && !outgoing.length;
+  const canSend = isDraft() ? !!text || !!m.agenda.trim() : !!text || outgoing.length > 0;
+  els.right.replaceChildren(
+    h(
+      'button',
+      { class: 'tool text', title: 'Discussion rounds (click for the meeting settings)', onclick: () => togglePop('settings') },
+      icon('refresh'),
+      h('span', null, `${m.settings.rounds} round${m.settings.rounds === 1 ? '' : 's'}`),
+    ),
+    h(
+      'button',
+      {
+        class: `tool text${auto ? ' accent' : ''}`,
+        title: auto
+          ? 'Auto: the invitees run every round and the conclusion on their own. Click to take the floor after each round.'
+          : 'Floor: the meeting waits for you after each round. Click to let it run on its own.',
+        onclick: () => setSettings({ pauseAfterRound: auto }),
+      },
+      icon(auto ? 'play' : 'hand'),
+      h('span', null, auto ? 'Auto' : 'Floor'),
+    ),
+    toolIcon('settings', 'sliders', 'How the meeting runs'),
+    toolIcon('providers', 'plug', missing ? `Providers: ${missing} not available` : 'Providers', undefined, missing > 0),
+    h(
+      'button',
+      {
+        class: `send${stopMode ? ' stop' : ''}`,
+        title: stopMode ? 'Stop the speaker (Esc)' : isDraft() ? 'Start the meeting (Enter)' : 'Send (Enter)',
+        'aria-label': stopMode ? 'Stop' : 'Send',
+        disabled: !stopMode && !canSend,
+        onclick: () => (stopMode ? post({ type: 'stop' }) : submit()),
+      },
+      icon(stopMode ? 'stop' : 'up'),
+    ),
+  );
+}
+
+const SPIN = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢'];
+let spinTimer = 0;
+
+function activityText(p: Participant | undefined, kind: TurnKind | undefined): string {
+  const name = p?.name ?? 'The invitee';
+  const activity = session?.activity;
+  if (activity && activity !== 'thinking') return `${name} is ${activity}`;
+  if (kind === 'conclusion') return `${name} is writing the conclusion`;
+  if (kind === 'closing') return `${name} is giving a closing statement`;
+  return live?.text ? `${name} is speaking` : `${name} is thinking`;
+}
+
+function renderActivity(): void {
+  if (!els || !meeting) return;
+  const s = session;
+  if (!s || (!s.running && !(s.analyzing ?? []).length)) {
+    els.activity.replaceChildren();
+    els.activity.classList.add('hidden');
+    if (spinTimer) clearInterval(spinTimer);
+    spinTimer = 0;
+    return;
+  }
+  els.activity.classList.remove('hidden');
+  const p = s.speakingId ? participantById(s.speakingId) : undefined;
+  const spin = h('span', { class: 'spin', style: { '--c': p?.color ?? 'var(--fg)' } }, SPIN[0]);
+  if (!spinTimer) {
+    let i = 0;
+    spinTimer = window.setInterval(() => {
+      i = (i + 1) % SPIN.length;
+      const el = els?.activity.querySelector('.spin');
+      if (el) el.textContent = SPIN[i];
+    }, 120);
+  }
+  if (s.running) {
+    els.activity.replaceChildren(
+      spin,
+      h('span', { class: 'act-text' }, `${activityText(p, s.speakingKind)}…`),
+      h('span', { class: 'act-hint' }, s.pauseRequested ? 'pausing after this speaker' : 'esc to stop'),
+      h(
+        'span',
+        { class: 'act-actions' },
+        s.pauseRequested ? null : h('button', { class: 'linkish', onclick: () => post({ type: 'pause' }) }, 'Pause'),
+        meeting.status === 'active' && s.phase === 'discussion'
+          ? h('button', { class: 'linkish', onclick: () => post({ type: 'conclude' }) }, 'Conclude')
+          : null,
+      ),
+    );
+  } else {
+    els.activity.replaceChildren(spin, h('span', { class: 'act-text muted' }, 'Mapping the alignment…'));
   }
 }
 
-function updateComposer(): void {
-  if (!room || !meeting) return;
-  const s = session;
-  const speaker = s?.speakingId ? participantById(s.speakingId) : undefined;
-  room.pending.replaceChildren(
-    ...(s?.pendingUser ?? []).map((t) => h('div', { class: 'pending-item' }, icon('clock'), h('span', null, 'Queued: '), h('em', null, truncate(t, 140)))),
+function renderQueued(): void {
+  if (!els) return;
+  els.queued.replaceChildren(
+    ...(session?.pendingUser ?? []).map((t) => h('div', { class: 'queued-item' }, icon('clock'), h('span', null, truncate(t, 160)))),
   );
-  let hint = '';
-  if (s?.running && speaker) hint = `${speaker.name} has the floor. Anything you send is heard as soon as they finish.`;
-  else if (meeting.status === 'concluded') hint = 'Writing here reopens the meeting.';
-  else if (s?.awaitingUser) hint = 'You have the floor.';
-  room.hint.textContent = hint;
 }
 
-function updateFloor(): void {
-  if (!room || !meeting) return;
+function updatePlaceholder(): void {
+  if (!els || !meeting) return;
+  const s = session;
+  let text: string;
+  if (isDraft()) text = meeting.agenda.trim() ? 'Press Enter to start, or write the dilemma again…' : 'Describe your dilemma…  (/ for commands)';
+  else if (s?.running) text = 'Queue a remark… @name asks someone';
+  else if (meeting.status === 'concluded') text = 'Write to reopen the meeting…';
+  else text = 'Speak to the room… @name asks someone';
+  els.ta.placeholder = text;
+}
+
+// ---------------------------------------------------------------- composer chips
+
+function chip(label: string, iconName: IconName, title: string, onRemove?: () => void, extra?: string): HTMLElement {
+  return h(
+    'span',
+    { class: 'chip', title },
+    icon(iconName),
+    h('span', { class: 'chip-label' }, label),
+    extra ? h('span', { class: 'chip-extra' }, extra) : null,
+    onRemove
+      ? h(
+          'button',
+          {
+            class: 'chip-x',
+            title: 'Remove',
+            'aria-label': `Remove ${label}`,
+            onclick: (e: Event) => {
+              e.preventDefault();
+              onRemove();
+            },
+          },
+          icon('x'),
+        )
+      : null,
+  );
+}
+
+const folderName = (f: string) => f.split(/[\\/]/).filter(Boolean).pop() ?? f;
+
+function attachmentChip(a: Attachment, removable: boolean): HTMLElement {
+  const lines = a.path ? '' : `+${lineCount(a.content)} lines`;
+  return chip(a.name, a.path ? 'clip' : 'selection', a.path || a.name, removable ? () => removeAttachment(a) : undefined, a.truncated ? 'truncated' : lines);
+}
+
+function renderChips(): void {
+  if (!els || !meeting) return;
+  const m = meeting;
+  const files = isDraft() ? m.attachments : outgoing;
+  const nodes: HTMLElement[] = files.map((a) => attachmentChip(a, true));
+  // Shared folders stay with the meeting; in a running one they are listed in the attachments window.
+  if (isDraft()) {
+    for (const f of m.folders) {
+      nodes.push(chip(folderName(f), 'folder', `${f}\nInvitees can open and search every file in it (read-only).`, () => setFolders(m.folders.filter((x) => x !== f))));
+    }
+  }
+  els.chips.replaceChildren(...nodes);
+  els.chips.classList.toggle('hidden', !nodes.length);
+}
+
+// ===================================================================== windows (one per section)
+
+function openPop(kind: PopKind, focus?: string): void {
+  pop = { kind, focus };
+  if (kind === 'invitees' && focus && focus !== 'add') expanded = focus;
+  closeMenu();
+  renderPop();
+  renderToolbar();
+  document.addEventListener('mousedown', outsidePop, true);
+}
+
+function togglePop(kind: PopKind): void {
+  if (pop?.kind === kind) closePop();
+  else openPop(kind);
+}
+
+function closePop(): void {
+  pop = undefined;
+  els?.pop.classList.add('hidden');
+  els?.pop.replaceChildren();
+  document.removeEventListener('mousedown', outsidePop, true);
+  renderToolbar();
+}
+
+function outsidePop(e: Event): void {
+  const t = e.target as Node;
+  if (!els || els.pop.contains(t) || els.box.querySelector('.toolbar')?.contains(t)) return;
+  closePop();
+}
+
+function popShell(title: string, iconName: IconName, subtitle: string, ...body: (HTMLElement | null)[]): HTMLElement[] {
+  return [
+    h(
+      'div',
+      { class: 'pop-head' },
+      icon(iconName),
+      h('div', { class: 'grow' }, h('h2', null, title), subtitle ? h('p', { class: 'muted' }, subtitle) : null),
+      button('', 'x', closePop, { kind: 'ghost', title: 'Close (Esc)' }),
+    ),
+    h('div', { class: 'pop-body' }, ...body),
+  ];
+}
+
+function renderPop(): void {
+  if (!els || !pop || !meeting) return;
+  // Don't pull the rug out from under someone typing in the window.
+  const active = document.activeElement;
+  if (active && els.pop.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
+  const scroll = els.pop.querySelector('.pop-body')?.scrollTop ?? 0;
+  let content: HTMLElement[];
+  switch (pop.kind) {
+    case 'files':
+      content = filesPop();
+      break;
+    case 'invitees':
+      content = inviteesPop();
+      break;
+    case 'settings':
+      content = settingsPop();
+      break;
+    case 'providers':
+      content = providersPop();
+      break;
+  }
+  els.pop.replaceChildren(...content);
+  els.pop.classList.remove('hidden');
+  els.pop.dataset.kind = pop.kind;
+  const body = els.pop.querySelector('.pop-body');
+  if (body) body.scrollTop = scroll;
+  if (pop.focus) {
+    const target = els.pop.querySelector(`[data-id="${CSS.escape(pop.focus)}"]`);
+    target?.scrollIntoView({ block: 'nearest' });
+  }
+  growAll(els.pop);
+}
+
+// ---------------------------------------------------------------- attachments and folders
+
+function filesPop(): HTMLElement[] {
+  const m = meeting!;
+  const draft = isDraft();
+  const fileList = draft ? m.attachments : outgoing;
+  return popShell(
+    'Attachments and folders',
+    'clip',
+    'Attached text is shown to every invitee. In a shared folder, invitees open and search any file themselves, read-only.',
+    h(
+      'div',
+      { class: 'pop-actions' },
+      button('Attach files…', 'clip', () => post({ type: 'attachFiles' }), { small: true }),
+      button('Add folder…', 'folder', () => post({ type: 'addFolders' }), { small: true, title: 'Let every invitee open and search a folder (read-only)' }),
+      button('Editor selection', 'selection', () => post({ type: 'attachSelection' }), { small: true }),
+    ),
+    h('div', { class: 'pop-section' }, h('div', { class: 'mini-label' }, draft ? 'Attached' : 'With your next remark'),
+      fileList.length
+        ? h('div', { class: 'chip-list' }, ...fileList.map((a) => attachmentChip(a, true)))
+        : h('p', { class: 'muted small' }, 'Nothing yet. Drop files on the box below or paste them; long pasted text is attached too.'),
+    ),
+    !draft && m.attachments.length
+      ? h('div', { class: 'pop-section' }, h('div', { class: 'mini-label' }, 'Everyone already has'), h('div', { class: 'chip-list' }, ...m.attachments.map((a) => attachmentChip(a, false))))
+      : null,
+    h(
+      'div',
+      { class: 'pop-section' },
+      h('div', { class: 'mini-label' }, 'Shared folders'),
+      m.folders.length
+        ? h(
+            'div',
+            { class: 'chip-list' },
+            ...m.folders.map((f) => chip(folderName(f), 'folder', f, () => setFolders(m.folders.filter((x) => x !== f)), f)),
+          )
+        : h('p', { class: 'muted small' }, 'None. Add a folder to let invitees read its files.'),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- invitees
+
+function selectEl(
+  options: { value: string; label: string; title?: string }[],
+  value: string,
+  onChange: (v: string) => void,
+  attrs: Record<string, unknown> = {},
+): HTMLSelectElement {
+  const sel = h(
+    'select',
+    { ...attrs, onchange: (e: Event) => onChange((e.target as HTMLSelectElement).value) },
+    ...options.map((o) => h('option', { value: o.value, title: o.title }, o.label)),
+  );
+  sel.value = value;
+  return sel;
+}
+
+function labeled(label: string, control: Node, cls = ''): HTMLElement {
+  return h('label', { class: `labeled ${cls}` }, h('span', { class: 'mini-label' }, label), control);
+}
+
+function providerOptions(current?: ProviderId): { value: string; label: string; title?: string }[] {
+  const out = providers.map((x) => ({ value: x.id, label: x.available ? x.brand : `${x.brand} (${x.signedIn === false ? 'signed out' : 'not found'})`, title: x.label }));
+  if (current && !providers.some((x) => x.id === current)) out.push({ value: current, label: `${current} (removed)`, title: current });
+  return out;
+}
+
+function modelOptions(p: Participant): { value: string; label: string; title?: string }[] {
+  const prov = providerInfo(p.provider);
+  const models = [...(prov?.models ?? [])];
+  if (prov && !p.model && prov.defaultModel && !models.some((x) => x.id === '')) p.model = prov.defaultModel;
+  if (p.model !== undefined && !models.some((x) => x.id === p.model)) models.push({ id: p.model, label: p.model || 'Default' });
+  return models.map((x) => ({ value: x.id, label: x.label, title: x.description }));
+}
+
+function colorRow(p: Participant): HTMLElement {
+  return h(
+    'div',
+    { class: 'swatches', role: 'listbox', 'aria-label': 'Color' },
+    ...PARTICIPANT_COLORS.map((c) =>
+      h('button', {
+        class: `swatch${c === p.color ? ' on' : ''}`,
+        style: { '--s': c },
+        title: c,
+        role: 'option',
+        'aria-selected': String(c === p.color),
+        onclick: () => {
+          p.color = c;
+          draftChanged();
+          renderAll();
+        },
+      }),
+    ),
+  );
+}
+
+function youRow(): HTMLElement | null {
+  const me = human();
+  if (!me) return null;
+  const draft = isDraft();
+  const av = avatar(me);
+  return h(
+    'div',
+    { class: 'person-row you', style: { '--c': me.color }, 'data-id': me.id },
+    h(
+      'div',
+      { class: 'person-line' },
+      av,
+      h('div', { class: 'person-text' }, h('span', { class: 'person-name' }, me.name || 'You'), h('span', { class: 'person-sub' }, `${me.role || 'Host'} · you`)),
+    ),
+    draft
+      ? h(
+          'div',
+          { class: 'person-edit' },
+          h(
+            'div',
+            { class: 'field-row' },
+            labeled(
+              'Your name',
+              h('input', {
+                value: me.name,
+                placeholder: 'Your name',
+                oninput: (e: Event) => {
+                  me.name = val(e);
+                  av.textContent = initials(me.name);
+                  draftChanged();
+                },
+              }),
+            ),
+            labeled(
+              'Your role',
+              h('input', {
+                value: me.role,
+                placeholder: 'Host, Founder, Tech lead…',
+                oninput: (e: Event) => {
+                  me.role = val(e);
+                  draftChanged();
+                },
+              }),
+            ),
+          ),
+          labeled(
+            'Your stake (optional)',
+            h('textarea', {
+              class: 'grow-ta',
+              rows: 2,
+              value: me.persona,
+              placeholder: 'Your stake or perspective. The invitees will know it.',
+              oninput: (e: Event) => {
+                me.persona = val(e);
+                draftChanged();
+              },
+            }),
+          ),
+        )
+      : null,
+  );
+}
+
+function inviteeRow(p: Participant): HTMLElement {
+  const draft = isDraft();
+  const open = draft && expanded === p.id;
+  const prov = providerInfo(p.provider);
+  const s = session;
+  const speaking = s?.speakingId === p.id;
+  const row = h('div', { class: `person-row${open ? ' open' : ''}${speaking ? ' speaking' : ''}`, style: { '--c': p.color }, 'data-id': p.id });
+  const line = h(
+    'div',
+    {
+      class: 'person-line',
+      role: draft ? 'button' : undefined,
+      tabindex: draft ? '0' : undefined,
+      'aria-expanded': draft ? String(open) : undefined,
+      onclick: draft
+        ? () => {
+            expanded = open ? undefined : p.id;
+            pop = { kind: 'invitees', focus: expanded };
+            renderPop();
+          }
+        : undefined,
+    },
+    avatar(p, speaking),
+    h(
+      'div',
+      { class: 'person-text' },
+      h('span', { class: 'person-name' }, p.name, meeting!.settings.chairId === p.id ? h('span', { class: 'tag' }, 'writes the conclusion') : null),
+      h('span', { class: 'person-sub' }, [p.role, seatText(p)].filter(Boolean).join(' · ')),
+    ),
+    draft
+      ? h(
+          'span',
+          { class: 'row-actions' },
+          button('', 'beaker', () => post({ type: 'testParticipant', participant: p }), { kind: 'ghost', title: 'Test: ask this invitee to introduce themselves' }),
+          button('', 'trash', () => removeInvitee(p.id), { kind: 'ghost', title: 'Remove this invitee' }),
+          h('span', { class: `chev${open ? ' up' : ''}` }, icon('chevron')),
+        )
+      : speaking
+        ? h('span', { class: 'tag live' }, 'speaking')
+        : button('Give the floor', 'hand', () => post({ type: 'ask', participantId: p.id }), { small: true, title: `${p.name} speaks next` }),
+  );
+  row.append(line);
+  if (draft && prov && !prov.available) row.append(h('div', { class: 'warn-line' }, `${prov.label} isn't available: ${prov.error ?? 'not found'}`));
+  if (draft && !prov && p.provider) row.append(h('div', { class: 'warn-line' }, `The provider "${p.provider}" is no longer set up. Pick another one.`));
+  if (!open) return row;
+
+  const efforts = effortsFor(p);
+  const effortOpts = [{ value: '', label: 'Default' }, ...efforts.map((e) => ({ value: e, label: cap(e) }))];
+  if (p.effort && !efforts.includes(p.effort)) effortOpts.push({ value: p.effort, label: p.effort });
+  const presetId = presets.find((pr) => pr.persona === p.persona)?.id ?? '';
+  row.append(
+    h(
+      'div',
+      { class: 'person-edit' },
+      h(
+        'div',
+        { class: 'field-row three' },
+        labeled('Provider', selectEl(providerOptions(p.provider), p.provider ?? '', (v) => {
+          setProvider(p, v);
+          renderAll();
+        })),
+        labeled('Model', selectEl(modelOptions(p), p.model ?? '', (v) => {
+          setModel(p, v);
+          renderAll();
+        })),
+        efforts.length || p.effort
+          ? labeled('Effort', selectEl(effortOpts, p.effort ?? '', (v) => {
+              p.effort = v;
+              draftChanged();
+              renderAll();
+            }))
+          : null,
+      ),
+      h(
+        'div',
+        { class: 'field-row' },
+        labeled(
+          'Name',
+          h('input', {
+            value: p.name,
+            placeholder: 'Name',
+            oninput: (e: Event) => {
+              p.name = val(e);
+              draftChanged();
+              renderToolbar();
+            },
+            onchange: () => renderAll(),
+          }),
+        ),
+        labeled(
+          'Role',
+          h('input', {
+            value: p.role,
+            placeholder: 'e.g. The Skeptic, CTO',
+            oninput: (e: Event) => {
+              p.role = val(e);
+              draftChanged();
+            },
+            onchange: () => renderAll(),
+          }),
+        ),
+      ),
+      labeled(
+        'Character',
+        selectEl(
+          [{ value: '', label: 'Custom (write below) or pick a preset…' }, ...presets.map((pr) => ({ value: pr.id, label: pr.role }))],
+          presetId,
+          (v) => {
+            if (applyPreset(p, v)) renderAll();
+          },
+        ),
+      ),
+      h('textarea', {
+        class: 'grow-ta',
+        rows: 3,
+        value: p.persona,
+        'aria-label': 'Character',
+        placeholder: 'Who is this invitee? Their point of view, expertise, temperament, what they care about…',
+        oninput: (e: Event) => {
+          p.persona = val(e);
+          draftChanged();
+        },
+      }),
+      h('div', { class: 'edit-foot' }, h('span', { class: 'mini-label' }, 'Color'), colorRow(p)),
+      prov && !prov.fileAccess && readsFiles()
+        ? h('p', { class: 'note' }, `${prov.label} is told where the folders are, but whether it can open them depends on the tool.`)
+        : null,
+    ),
+  );
+  return row;
+}
+
+/** What the "Invite another" row is set to, kept across re-renders. */
+const adding = { provider: '', model: '' };
+
+function addRow(): HTMLElement {
+  const full = aiList().length >= MAX_INVITEES;
+  if (!providers.some((p) => p.id === adding.provider)) {
+    adding.provider = (providers.find((p) => p.available) ?? providers[0])?.id ?? '';
+    adding.model = providerInfo(adding.provider)?.suggestedModel ?? '';
+  }
+  const prov = providerInfo(adding.provider);
+  if (prov && !prov.models.some((x) => x.id === adding.model)) adding.model = prov.suggestedModel;
+  const preview = h('span', { class: 'muted small' }, `Joins as “${seatName(prov, adding.provider, adding.model)}”`);
+  const models = (prov?.models ?? []).map((x) => ({ value: x.id, label: x.label, title: x.description }));
+  return h(
+    'div',
+    { class: 'add-row', 'data-id': 'add' },
+    h('div', { class: 'add-title' }, icon('plus'), 'Invite another'),
+    full
+      ? h('p', { class: 'muted small' }, `Up to ${MAX_INVITEES} AI invitees.`)
+      : h(
+          'div',
+          { class: 'field-row add-fields' },
+          labeled(
+            'Provider',
+            selectEl(providerOptions(), adding.provider, (v) => {
+              adding.provider = v;
+              adding.model = providerInfo(v)?.suggestedModel ?? '';
+              renderPop();
+            }),
+          ),
+          labeled(
+            'Model',
+            selectEl(models, adding.model, (v) => {
+              adding.model = v;
+              preview.textContent = `Joins as “${seatName(providerInfo(adding.provider), adding.provider, v)}”`;
+            }, { disabled: !models.length }),
+          ),
+          button('Add', 'plus', () => {
+            const p = addInvitee(adding.provider, adding.model);
+            if (typeof p === 'string') toast(p, 'error');
+          }, { kind: 'primary', small: true, disabled: !adding.provider }),
+        ),
+    full ? null : preview,
+  );
+}
+
+function inviteesPop(): HTMLElement[] {
+  const draft = isDraft();
+  const ais = aiList();
+  return popShell(
+    'Invitees',
+    'users',
+    draft
+      ? 'Everyone at the table. Each invitee runs on the model you pick and plays the character you give it. Click one to change it.'
+      : 'Click Give the floor to hear someone next, or write @name in a remark.',
+    youRow(),
+    ...ais.map(inviteeRow),
+    !ais.length ? h('p', { class: 'muted small empty-note' }, 'Nobody is invited yet.') : null,
+    draft ? addRow() : null,
+    draft
+      ? h(
+          'div',
+          { class: 'pop-foot' },
+          ais.length < 2 && providers.filter((p) => p.available).length > 1
+            ? button('Seat one of each provider', 'users', seatOneOfEach, { small: true, kind: 'ghost' })
+            : null,
+          h('button', { class: 'linkish', onclick: () => openPop('providers') }, 'Missing a provider? Manage providers…'),
+        )
+      : null,
+  );
+}
+
+// ---------------------------------------------------------------- how the meeting runs
+
+function segmented<T extends string>(options: { value: T; label: string; title?: string }[], value: T, onPick: (v: T) => void): HTMLElement {
+  return h(
+    'div',
+    { class: 'segmented', role: 'radiogroup' },
+    ...options.map((o) =>
+      h(
+        'button',
+        {
+          class: o.value === value ? 'on' : '',
+          role: 'radio',
+          'aria-checked': String(o.value === value),
+          title: o.title,
+          onclick: () => onPick(o.value),
+        },
+        o.label,
+      ),
+    ),
+  );
+}
+
+function toggle(label: string, hint: string, checked: boolean, onChange: (v: boolean) => void, disabled = false): HTMLElement {
+  return h(
+    'label',
+    { class: `toggle${disabled ? ' disabled' : ''}` },
+    h('input', {
+      type: 'checkbox',
+      checked: checked && !disabled,
+      disabled,
+      onchange: (e: Event) => onChange((e.target as HTMLInputElement).checked),
+    }),
+    h('span', { class: 'switch' }),
+    h('span', { class: 'toggle-text' }, h('span', { class: 'toggle-label' }, label), h('span', { class: 'hint' }, hint)),
+  );
+}
+
+function settingsPop(): HTMLElement[] {
+  const m = meeting!;
+  const s = m.settings;
+  const draft = isDraft();
+  const ais = aiList();
+  const chair = ais.some((p) => p.id === s.chairId) ? s.chairId : (ais[0]?.id ?? '');
+  const stepper = h(
+    'div',
+    { class: 'stepper' },
+    button('', 'minus', () => setSettings({ rounds: Math.max(1, s.rounds - 1) }), { kind: 'ghost', small: true, title: 'Fewer rounds', disabled: s.rounds <= 1 }),
+    h('span', { class: 'stepper-value' }, String(s.rounds)),
+    button('', 'plus', () => setSettings({ rounds: Math.min(12, s.rounds + 1) }), { kind: 'ghost', small: true, title: 'More rounds', disabled: s.rounds >= 12 }),
+  );
+  return popShell(
+    'How the meeting runs',
+    'sliders',
+    draft ? '' : 'Changes apply from the next turn.',
+    h(
+      'div',
+      { class: 'set-grid' },
+      labeled('Discussion rounds', stepper),
+      labeled(
+        'Answer length',
+        segmented(
+          (['brief', 'standard', 'detailed'] as const).map((v) => ({ value: v, label: cap(v), title: `~${LENGTH_WORDS[v]} words` })),
+          s.responseLength,
+          (v) => setSettings({ responseLength: v }),
+        ),
+      ),
+      labeled(
+        'Speaking order',
+        segmented(
+          [
+            { value: 'fixed' as const, label: 'Same', title: 'Same order every round' },
+            { value: 'shuffle' as const, label: 'Shuffle', title: 'Shuffle every round' },
+          ],
+          s.turnOrder,
+          (v) => setSettings({ turnOrder: v }),
+        ),
+      ),
+      labeled(
+        'Conclusion written by',
+        selectEl(
+          ais.length ? ais.map((p) => ({ value: p.id, label: p.name || '(unnamed)' })) : [{ value: '', label: 'The first invitee you add' }],
+          chair,
+          (v) => setSettings({ chairId: v }),
+          { disabled: !ais.length },
+        ),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'toggles' },
+      toggle(
+        'Give me the floor after each round',
+        'The meeting waits for you between rounds. Off (Auto): the invitees run all rounds and the conclusion on their own; you can still interject.',
+        s.pauseAfterRound,
+        (v) => setSettings({ pauseAfterRound: v }),
+      ),
+      toggle('Closing statements', 'Before the conclusion, each invitee states a final recommendation and how confident they are.', s.closingStatements, (v) =>
+        setSettings({ closingStatements: v }),
+      ),
+      toggle(
+        'Map the alignment after each round',
+        "The conclusion writer's model maps where everyone stands, for the Alignment charts. One short extra call each time.",
+        s.trackAlignment,
+        (v) => setSettings({ trackAlignment: v }),
+      ),
+      toggle(
+        'Invitees may read this workspace',
+        hasWorkspace
+          ? 'Read-only: they can open and search files in the first workspace folder. Turns get slower.'
+          : 'Open a folder in VS Code to use this, or share a folder in the attachments window.',
+        s.workspaceAccess,
+        (v) => setSettings({ workspaceAccess: v }),
+        !hasWorkspace,
+      ),
+    ),
+    h(
+      'div',
+      { class: 'pop-section' },
+      labeled(
+        'Title',
+        h('input', {
+          value: m.title,
+          placeholder: `Optional; otherwise “${displayTitle({ title: '', agenda: m.agenda || 'the first line of the dilemma' })}”`,
+          onchange: (e: Event) => setTitle(val(e)),
+        }),
+      ),
+      draft
+        ? labeled(
+            'Background',
+            h('textarea', {
+              class: 'grow-ta',
+              rows: 2,
+              value: m.context,
+              placeholder: 'Optional facts, numbers, links or earlier decisions everyone should know.',
+              oninput: (e: Event) => {
+                m.context = val(e);
+                draftChanged();
+              },
+              onchange: () => renderTranscript(),
+            }),
+          )
+        : null,
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- providers
+
+function providersPop(): HTMLElement[] {
+  return popShell(
+    'Providers',
+    'plug',
+    'The coding agents your invitees run on, with your own sign-in. Click one to sign in or out.',
+    h(
+      'div',
+      { class: 'prov-list' },
+      ...providers.map((p) => {
+        const state = p.signedIn === false ? 'signed out' : p.available ? (p.version ?? 'ready') : 'not found';
+        return h(
+          'div',
+          { class: `prov-row${p.available ? '' : ' missing'}`, style: { '--pc': p.color } },
+          h('span', { class: 'dot' }),
+          h(
+            'div',
+            { class: 'person-text' },
+            h('span', { class: 'person-name' }, p.label),
+            h(
+              'span',
+              { class: 'person-sub' },
+              [state, p.signedIn ? `signed in${p.account ? ` (${p.account})` : ''}` : '', p.available ? '' : (p.error ?? '')].filter(Boolean).join(' · '),
+            ),
+          ),
+          p.signedIn === false
+            ? button('Sign in', null, () => post({ type: 'manageProvider', id: p.id }), { kind: 'primary', small: true })
+            : button('Manage', null, () => post({ type: 'manageProvider', id: p.id }), {
+                small: true,
+                kind: 'ghost',
+                title: p.canSignIn ? 'Sign out or check again' : 'Check again or remove',
+              }),
+          button('', 'x', () => post({ type: 'removeProvider', id: p.id }), {
+            kind: 'ghost',
+            title: p.kind === 'builtin' ? `Remove ${p.label} from Dilemma (Add provider brings it back)` : `Remove ${p.label}`,
+          }),
+        );
+      }),
+      !providers.length ? h('p', { class: 'muted small' }, 'No providers yet.') : null,
+    ),
+    h(
+      'div',
+      { class: 'pop-actions' },
+      button('Add provider', 'plus', () => post({ type: 'addProvider' }), {
+        small: true,
+        title: 'GitHub Copilot and other models VS Code offers, or any command-line tool',
+      }),
+      button('Re-check', 'refresh', () => post({ type: 'refreshProviders' }), { small: true, kind: 'ghost', title: 'Look for the providers again' }),
+    ),
+  );
+}
+
+// ===================================================================== the chat
+
+const rendered = new Map<string, { key: string; el: HTMLElement }>();
+
+function isNearBottom(): boolean {
+  const t = els?.transcript;
+  return !t || t.scrollHeight - t.scrollTop - t.clientHeight < 140;
+}
+
+function scrollToBottom(): void {
+  const t = els?.transcript;
+  if (t) t.scrollTop = t.scrollHeight;
+}
+
+function welcome(): HTMLElement {
+  const m = meeting!;
+  const ais = aiList();
+  const available = providers.filter((p) => p.available);
+  const used = new Set(ais.map((p) => p.provider));
+  const trouble = providers.filter((p) => !p.available && (used.has(p.id) || !available.length));
+  return h(
+    'section',
+    { class: 'welcome' },
+    logo(),
+    h('h1', null, "What's the dilemma?"),
+    h(
+      'p',
+      { class: 'muted lead' },
+      'Describe the decision below and press Enter. Your invitees argue it out round by round, with you in the room, and finish with a written conclusion.',
+    ),
+    ...trouble.map((p) =>
+      h(
+        'div',
+        { class: 'banner warn' },
+        h('span', { class: 'dot', style: { '--pc': p.color } }),
+        h('span', { class: 'grow' }, p.signedIn === false ? `You're signed out of ${p.label}.` : `${p.label} isn't available: ${p.error ?? 'not found'}`),
+        button(p.signedIn === false ? 'Sign in' : 'Manage', null, () => post({ type: 'manageProvider', id: p.id }), { small: true }),
+      ),
+    ),
+    !ais.length
+      ? h(
+          'div',
+          { class: 'banner' },
+          icon('users'),
+          h('span', { class: 'grow' }, 'Nobody is invited yet.'),
+          ...available.slice(0, 3).map((p) =>
+            button(seatName(p, p.id, p.suggestedModel), 'plus', () => addInvitee(p.id), { small: true, title: `Seat ${p.label} on ${modelLabel(p.id, p.suggestedModel)}` }),
+          ),
+          available.length > 1 ? button('One of each', 'users', seatOneOfEach, { small: true, kind: 'ghost' }) : null,
+        )
+      : null,
+    m.agenda.trim() ? dilemmaBubble(true) : null,
+    h(
+      'ul',
+      { class: 'tips' },
+      h('li', null, icon('users'), h('span', null, h('strong', null, 'Invitees'), ' sit in the bottom row. Click one to change its model or character; ', h('strong', null, '+ Invite'), ' seats another.')),
+      h('li', null, icon('sliders'), h('span', null, 'One icon per section: ', h('strong', null, 'attachments'), ', ', h('strong', null, 'invitees'), ', ', h('strong', null, 'how the meeting runs'), ' and ', h('strong', null, 'providers'), '.')),
+      h('li', null, icon('slash'), h('span', null, 'Type ', h('code', null, '/'), ' for commands: ', h('code', null, '/invite codex'), ', ', h('code', null, '/rounds 4'), ', ', h('code', null, '/length brief'), ', ', h('code', null, '/help'), '.')),
+      h('li', null, icon('clip'), h('span', null, 'Drop or paste files on the box to attach them. Long pasted text becomes an attachment.')),
+    ),
+  );
+}
+
+/** The dilemma as your first message. */
+function dilemmaBubble(draft = false): HTMLElement {
+  const m = meeting!;
+  const me = human();
+  return h(
+    'article',
+    { class: 'msg human dilemma' },
+    h(
+      'div',
+      { class: 'meta' },
+      h('span', { class: 'dilemma-label' }, 'The dilemma'),
+      draft
+        ? h(
+            'span',
+            { class: 'msg-tools' },
+            button('', 'edit', () => {
+              if (!els) return;
+              els.ta.value = m.agenda;
+              autoGrow(els.ta);
+              els.ta.focus();
+              renderToolbar();
+            }, { kind: 'ghost', small: true, title: 'Edit the dilemma' }),
+          )
+        : h('span', { class: 'time' }, me?.name ?? ''),
+    ),
+    h('div', { class: 'text md', html: md(m.agenda) }),
+    m.context.trim() ? h('details', { class: 'bg' }, h('summary', null, 'Background'), h('div', { class: 'md', html: md(m.context) })) : null,
+    !draft && (m.attachments.length || m.folders.length)
+      ? h(
+          'div',
+          { class: 'chip-list' },
+          ...m.attachments.filter((a) => !isRemarkAttachment(a.name)).map((a) => attachmentChip(a, false)),
+          ...m.folders.map((f) => chip(folderName(f), 'folder', f)),
+        )
+      : null,
+    draft ? h('div', { class: 'msg-actions' }, button('Start meeting', 'play', () => startMeeting(''), { kind: 'primary', small: true })) : null,
+  );
+}
+
+/** Files attached with a later remark are shown on that remark, not on the dilemma. */
+function isRemarkAttachment(name: string): boolean {
+  return !!meeting?.messages.some((x) => x.attachments?.includes(name));
+}
+
+function timeText(msg: MeetingMessage): string {
+  const t = new Date(msg.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return msg.durationMs ? `${t} · ${(msg.durationMs / 1000).toFixed(msg.durationMs < 10000 ? 1 : 0)} s` : t;
+}
+
+function detailsText(msg: MeetingMessage): string {
+  const parts: string[] = [new Date(msg.ts).toLocaleString()];
+  if (msg.model) parts.push(`model: ${msg.model}`);
+  if (msg.durationMs) parts.push(`took ${(msg.durationMs / 1000).toFixed(1)} s`);
+  if (msg.tokens) parts.push(`${msg.tokens.toLocaleString()} tokens`);
+  if (msg.costUsd) parts.push(`≈ $${msg.costUsd.toFixed(4)} (API-equivalent)`);
+  return parts.join('\n');
+}
+
+function speakerLine(p: Participant | undefined, extra: (Node | null)[], pulse = false): HTMLElement {
+  return h(
+    'div',
+    { class: 'meta' },
+    h('span', { class: `bullet${pulse ? ' pulse' : ''}` }),
+    h('span', { class: 'name' }, p?.name ?? 'Invitee'),
+    p?.role ? h('span', { class: 'role' }, p.role) : null,
+    ...extra,
+  );
+}
+
+function messageEl(msg: MeetingMessage): HTMLElement {
+  if (msg.kind === 'system') return h('div', { class: 'divider' }, h('span', null, msg.text));
+  const p = participantById(msg.speakerId);
+  const color = p?.color ?? '#888888';
+  if (msg.kind === 'conclusion') {
+    return h(
+      'section',
+      { class: 'conclusion', style: { '--c': color } },
+      h(
+        'div',
+        { class: 'conclusion-head' },
+        h('span', { class: 'conclusion-icon' }, icon('flag')),
+        h('div', { class: 'grow' }, h('h2', null, 'Conclusion'), h('div', { class: 'conclusion-by' }, `Written by ${p?.name ?? 'the chair'}`, seatBadge(p, msg.model))),
+        button('', 'copy', () => post({ type: 'copyText', text: msg.text }), { kind: 'ghost', title: 'Copy the conclusion' }),
+        button('', 'download', () => post({ type: 'exportMinutes' }), { kind: 'ghost', title: 'Export the minutes' }),
+      ),
+      h('div', { class: 'md', html: md(msg.text) }),
+    );
+  }
+  if (msg.kind === 'error') {
+    return h(
+      'article',
+      { class: 'msg ai error', style: { '--c': color } },
+      speakerLine(p, [seatBadge(p), h('span', { class: 'tag err' }, "couldn't respond")]),
+      h('div', { class: 'text error-text' }, msg.text),
+      h('div', { class: 'msg-actions' }, button('Retry', 'refresh', () => post({ type: 'retry', messageId: msg.id }), { small: true })),
+    );
+  }
+  if (p?.kind === 'human') {
+    return h(
+      'article',
+      { class: 'msg human', style: { '--c': color } },
+      h('div', { class: 'text md', html: md(msg.text) }),
+      msg.attachments?.length
+        ? h(
+            'div',
+            { class: 'chip-list' },
+            ...msg.attachments.map((n) => {
+              const a = meeting!.attachments.find((x) => x.name === n);
+              return a ? attachmentChip(a, false) : chip(n, 'clip', n);
+            }),
+          )
+        : null,
+    );
+  }
+  return h(
+    'article',
+    { class: `msg ai ${msg.kind}`, style: { '--c': color } },
+    speakerLine(p, [
+      seatBadge(p, msg.model),
+      msg.kind === 'closing' ? h('span', { class: 'tag' }, 'Closing statement') : null,
+      msg.interrupted ? h('span', { class: 'tag warn' }, 'cut off') : null,
+      h('span', { class: 'time', title: detailsText(msg) }, timeText(msg)),
+    ]),
+    h('div', { class: 'text md', html: md(msg.text) }),
+  );
+}
+
+function noticeEl(n: Notice): HTMLElement {
+  return h(
+    'div',
+    { class: `notice ${n.level}` },
+    n.echo ? h('div', { class: 'echo' }, h('span', { class: 'prompt' }, '›'), n.echo) : null,
+    h(
+      'div',
+      { class: 'out' },
+      h('span', { class: 'elbow' }, '⎿'),
+      h('div', { class: 'md', html: md(n.text) }),
+    ),
+    n.actions?.length
+      ? h('div', { class: 'msg-actions' }, ...n.actions.map((a) => button(a.label, a.icon ?? null, a.run, { small: true, kind: a.primary ? 'primary' : 'secondary' })))
+      : null,
+  );
+}
+
+function renderTranscript(forceScroll = false): void {
+  if (!els || !meeting) return;
+  const stick = forceScroll || isNearBottom();
+  const nodes: HTMLElement[] = [];
+  if (isDraft()) {
+    nodes.push(welcome(), ...notices.map(noticeEl));
+  } else {
+    nodes.push(dilemmaBubble());
+    const items: { ts: number; el: () => HTMLElement }[] = [];
+    for (const msg of meeting.messages) {
+      const key = `${msg.kind}|${msg.text.length}|${msg.interrupted ? 1 : 0}|${msg.model ?? ''}|${(msg.attachments ?? []).join(',')}`;
+      items.push({
+        ts: msg.ts,
+        el: () => {
+          let entry = rendered.get(msg.id);
+          if (!entry || entry.key !== key) {
+            entry = { key, el: messageEl(msg) };
+            rendered.set(msg.id, entry);
+          }
+          return entry.el;
+        },
+      });
+    }
+    // Alignment maps sit in the chat: after the last speech of their round, and after the conclusion.
+    const after = alignmentAnchors();
+    for (const [i, msg] of meeting.messages.entries()) {
+      for (const stage of after.get(msg.id) ?? []) {
+        items.push({ ts: msg.ts + 0.001 * (i + 1), el: () => alignEl(stage) ?? h('span', { class: 'hidden' }) });
+      }
+    }
+    for (const n of notices) items.push({ ts: n.ts, el: () => noticeEl(n) });
+    items.sort((a, b) => a.ts - b.ts);
+    nodes.push(...items.map((x) => x.el()));
+    const missing = unmappedStages(meeting, session);
+    if (meeting.status === 'concluded' && missing.length && !session?.running) {
+      nodes.push(
+        h(
+          'div',
+          { class: 'align-card prompt' },
+          h('div', { class: 'ac-head' }, h('span', { class: 'ac-icon' }), h('span', { class: 'ac-title' }, 'Alignment')),
+          h('p', { class: 'muted small' }, `${missing.length === 1 ? 'One stage has' : `${missing.length} stages have`} no map yet. Mapping shows who agrees with whom and how positions moved.`),
+          button(missing.length === 1 ? 'Map it' : `Map ${missing.length} stages`, 'refresh', () => post({ type: 'analyze' }), { small: true }),
+        ),
+      );
+    }
+  }
+  els.list.replaceChildren(...nodes);
+  if (live && meeting.messages.some((x) => x.id === live!.messageId)) {
+    live = undefined;
+    renderLive();
+  }
+  if (stick) scrollToBottom();
+}
+
+// ---------------------------------------------------------------- alignment, in the chat
+
+const alignCache = new Map<string, { key: string; el: HTMLElement | null }>();
+
+/** Which message each stage's map follows. */
+function alignmentAnchors(): Map<string, string[]> {
+  const m = meeting!;
+  const out = new Map<string, string[]>();
+  const stages = new Set([...(m.alignment ?? []).map((x) => x.stage), ...(session?.analyzing ?? [])]);
+  const isAi = (id: string) => participantById(id)?.kind === 'ai';
+  for (const stage of stages) {
+    let anchor: MeetingMessage | undefined;
+    if (stage === 'final') anchor = [...m.messages].reverse().find((x) => x.kind === 'conclusion');
+    else {
+      const r = Number(stage.slice(1));
+      anchor = [...m.messages].reverse().find((x) => x.round === r && x.kind === 'speech' && isAi(x.speakerId));
+    }
+    if (!anchor) continue;
+    out.set(anchor.id, [...(out.get(anchor.id) ?? []), stage]);
+  }
+  return out;
+}
+
+function alignEl(stage: string): HTMLElement | null {
+  const m = meeting!;
+  const s = m.alignment?.find((x) => x.stage === stage);
+  const width = els?.list.clientWidth ?? 600;
+  alignWidth = width;
+  const key = [
+    s ? `${s.ts}:${s.error ?? ''}` : '',
+    (session?.analyzing ?? []).includes(stage) ? 'busy' : '',
+    stage === 'final' ? (m.alignment ?? []).map((x) => x.ts).join(',') : '',
+    m.participants.map((p) => p.name + p.color).join(','),
+    stage === 'final' ? Math.round(width / 40) : 0,
+  ].join('|');
+  const hit = alignCache.get(stage);
+  if (hit && hit.key === key) return hit.el;
+  const ctx: AlignContext = { meeting: m, session, participantById };
+  const el = stageCard(stage, ctx, alignDeps, width);
+  // Keep folds the way the user left them.
+  const old = hit?.el?.querySelectorAll('details');
+  el?.querySelectorAll('details').forEach((d, i) => {
+    const o = old?.[i];
+    if (o) d.open = o.open;
+  });
+  alignCache.set(stage, { key, el });
+  return el;
+}
+
+let liveFrame = 0;
+function scheduleLive(): void {
+  if (liveFrame) return;
+  liveFrame = requestAnimationFrame(() => {
+    liveFrame = 0;
+    renderLive();
+  });
+}
+
+function renderLive(): void {
+  if (!els) return;
+  const stick = isNearBottom();
+  if (!live) {
+    els.liveSlot.replaceChildren();
+    renderActivity();
+    return;
+  }
+  const p = participantById(live.participantId);
+  const tag = live.kind === 'conclusion' ? 'Writing the conclusion' : live.kind === 'closing' ? 'Closing statement' : null;
+  els.liveSlot.replaceChildren(
+    h(
+      'article',
+      { class: 'msg ai live', style: { '--c': p?.color ?? '#888888' } },
+      speakerLine(p, [seatBadge(p), tag ? h('span', { class: 'tag' }, tag) : null], true),
+      live.text ? h('div', { class: 'text md streaming', html: md(live.text) }) : null,
+    ),
+  );
+  renderActivity();
+  if (stick) scrollToBottom();
+}
+
+function renderFloor(): void {
+  if (!els || !meeting) return;
   const m = meeting;
   const s = session;
   let el: HTMLElement | null = null;
   const text = (strong: string, rest: string) => h('div', { class: 'floor-text' }, h('strong', null, strong), ` ${rest}`);
-  if (m.status === 'concluded' && !s?.running) {
+  const actions = (...b: (HTMLElement | null)[]) => h('div', { class: 'floor-actions' }, ...b);
+  if (m.status === 'draft') {
+    el = null;
+  } else if (m.status === 'concluded' && !s?.running) {
     el = h(
       'div',
       { class: 'floor done' },
       text('The meeting has concluded.', 'Write below to reopen the discussion, or export the minutes.'),
-      h(
-        'div',
-        { class: 'floor-actions' },
+      actions(
         button('New meeting', 'plus', () => post({ type: 'newMeeting' }), { kind: 'primary', small: true }),
         button('Export minutes', 'download', () => post({ type: 'exportMinutes' }), { small: true }),
         button('Reopen', 'refresh', () => post({ type: 'reopen' }), { small: true }),
@@ -1589,9 +2384,7 @@ function updateFloor(): void {
         'div',
         { class: 'floor warn' },
         text(`${who} couldn't respond.`, aiSpoke ? 'Retry, or carry on without them.' : 'Retry, carry on without them, or go back to the setup to pick another model.'),
-        h(
-          'div',
-          { class: 'floor-actions' },
+        actions(
           button('Retry', 'refresh', () => post({ type: 'retry', messageId: last.id }), { kind: 'primary', small: true }),
           button('Continue without them', 'play', () => post({ type: 'continue' }), { small: true }),
           aiSpoke ? null : button('Back to setup', 'edit', () => post({ type: 'editSetup' }), { small: true }),
@@ -1602,19 +2395,14 @@ function updateFloor(): void {
         'div',
         { class: 'floor' },
         text('The wrap-up is paused.', 'Continue to hear the remaining closing statements and the conclusion.'),
-        h('div', { class: 'floor-actions' }, button('Continue', 'play', () => post({ type: 'continue' }), { kind: 'primary', small: true })),
+        actions(button('Continue', 'play', () => post({ type: 'continue' }), { kind: 'primary', small: true })),
       );
     } else if (s.plannedRoundsDone && !s.queue.length) {
       el = h(
         'div',
         { class: 'floor' },
-        text(
-          'You have the floor.',
-          `All ${m.settings.rounds} planned round${m.settings.rounds === 1 ? ' is' : 's are'} done. Add your final thoughts, ask someone with @name, or wrap up.`,
-        ),
-        h(
-          'div',
-          { class: 'floor-actions' },
+        text('You have the floor.', `All ${m.settings.rounds} planned round${m.settings.rounds === 1 ? ' is' : 's are'} done. Add your final thoughts, ask someone with @name, or wrap up.`),
+        actions(
           button('Conclude meeting', 'flag', () => post({ type: 'conclude' }), { kind: 'primary', small: true }),
           button('One more round', 'play', () => post({ type: 'continue' }), { small: true }),
         ),
@@ -1624,13 +2412,8 @@ function updateFloor(): void {
       el = h(
         'div',
         { class: 'floor' },
-        text(
-          'You have the floor.',
-          `${paused ? 'The round is paused.' : `Round ${m.round} is done.`} Share your view, ask someone directly with @name, or let the discussion continue.`,
-        ),
-        h(
-          'div',
-          { class: 'floor-actions' },
+        text('You have the floor.', `${paused ? 'The round is paused.' : `Round ${m.round} is done.`} Share your view, ask someone with @name, or carry on.`),
+        actions(
           button(paused ? 'Continue' : `Start round ${m.round + 1}`, 'play', () => post({ type: 'continue' }), { kind: 'primary', small: true }),
           button('Conclude now', 'flag', () => post({ type: 'conclude' }), { small: true }),
         ),
@@ -1638,156 +2421,428 @@ function updateFloor(): void {
     }
   }
   const stick = isNearBottom();
-  room.floor.replaceChildren(...(el ? [el] : []));
+  els.floor.replaceChildren(...(el ? [el] : []));
   if (stick) scrollToBottom();
 }
 
-// ----------------------------------------------------------------- composer
+// ===================================================================== sending
 
-const mention = { open: false, items: [] as Participant[], index: 0, start: 0 };
+function startMeeting(text: string): string | void {
+  const m = meeting!;
+  if (text.trim()) m.agenda = text.trim();
+  const errors = validateMeeting(m, providers);
+  if (errors.length) {
+    const actions: Notice['actions'] = [];
+    if (!aiList().length) {
+      const first = providers.find((p) => p.available);
+      if (first) actions.push({ label: `Seat ${seatName(first, first.id, first.suggestedModel)}`, icon: 'plus', run: () => addInvitee(first.id), primary: true });
+      if (providers.filter((p) => p.available).length > 1) actions.push({ label: 'One of each', icon: 'users', run: seatOneOfEach });
+    }
+    actions.push({ label: 'Invitees', icon: 'users', run: () => openPop('invitees') });
+    if (m.agenda.trim() && aiList().length) actions.unshift({ label: 'Start meeting', icon: 'play', run: () => startMeeting(''), primary: true });
+    draftChanged();
+    notice(errors.map((e) => `- ${e}`).join('\n'), 'error', { actions });
+    return;
+  }
+  if (!m.title.trim()) m.title = displayTitle(m);
+  flushDraft();
+  post({ type: 'start', meeting: m });
+}
 
-function setupComposer(ta: HTMLTextAreaElement): void {
+function submit(): void {
+  if (!els || !meeting) return;
+  const raw = els.ta.value;
+  const text = raw.trim();
+  if (text.startsWith('/')) {
+    remember(text);
+    setText('');
+    closeMenu();
+    runCommand(text);
+    return;
+  }
+  if (isDraft()) {
+    if (!text && !meeting.agenda.trim()) return;
+    if (text) remember(text);
+    setText('');
+    startMeeting(text);
+    renderAll();
+    return;
+  }
+  if (!text && !outgoing.length) return;
+  remember(text);
+  post({ type: 'send', text, attachments: outgoing.length ? outgoing : undefined });
+  outgoing = [];
+  setText('');
+  renderChips();
+  renderToolbar();
+  if (pop?.kind === 'files') renderPop();
+}
+
+function remember(text: string): void {
+  if (text && sent[sent.length - 1] !== text) sent.push(text);
+  sentIndex = -1;
+}
+
+function setText(text: string): void {
+  if (!els) return;
+  els.ta.value = text;
+  autoGrow(els.ta);
+  saveText();
+  renderToolbar();
+}
+
+// ---------------------------------------------------------------- unsent text survives reloads
+
+function savedText(): string {
+  const st = vscode.getState() as { texts?: Record<string, string> } | undefined;
+  return (meeting && st?.texts?.[meeting.id]) || '';
+}
+
+let saveTimer = 0;
+function saveText(): void {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    if (!meeting || !els) return;
+    const st = (vscode.getState() as { texts?: Record<string, string> } | undefined) ?? {};
+    const texts = { ...(st.texts ?? {}) };
+    if (els.ta.value) texts[meeting.id] = els.ta.value;
+    else delete texts[meeting.id];
+    vscode.setState({ ...st, texts });
+  }, 250);
+}
+
+// ---------------------------------------------------------------- composer: keys, menus, drop and paste
+
+const menu = { open: false, items: [] as MenuItem[], index: 0, mode: 'slash' as 'slash' | 'mention', mentionStart: 0, mentions: [] as Participant[] };
+
+function setupComposer(ta: HTMLTextAreaElement, box: HTMLElement, root: HTMLElement): void {
   ta.addEventListener('input', () => {
     autoGrow(ta);
-    updateMention();
+    saveText();
+    updateMenu();
+    renderToolbar();
   });
+  ta.addEventListener('click', updateMenu);
   ta.addEventListener('keydown', (e) => {
-    if (mention.open) {
+    if (menu.open) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        mention.index = (mention.index + (e.key === 'ArrowDown' ? 1 : -1) + mention.items.length) % mention.items.length;
-        renderMention();
+        const n = menu.mode === 'slash' ? menu.items.length : menu.mentions.length;
+        menu.index = (menu.index + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+        renderMenu();
         return;
       }
-      if (e.key === 'Enter' || e.key === 'Tab') {
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
         e.preventDefault();
-        chooseMention();
+        chooseMenu(e.key === 'Enter');
         return;
       }
       if (e.key === 'Escape') {
         e.preventDefault();
-        closeMention();
+        closeMenu();
+        return;
+      }
+    }
+    if (e.key === 'Escape') {
+      if (pop) {
+        e.preventDefault();
+        closePop();
+        return;
+      }
+      if (session?.running) {
+        e.preventDefault();
+        post({ type: 'stop' });
         return;
       }
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      sendRemark();
+      submit();
+      return;
+    }
+    // Up and down walk through what you sent, when the caret is at the edge.
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && sent.length && !e.shiftKey) {
+      const atStart = ta.selectionStart === 0 && ta.selectionEnd === 0;
+      const atEnd = ta.selectionStart === ta.value.length;
+      if (e.key === 'ArrowUp' && atStart && (!ta.value || sentIndex >= 0)) {
+        e.preventDefault();
+        sentIndex = sentIndex < 0 ? sent.length - 1 : Math.max(0, sentIndex - 1);
+        setText(sent[sentIndex]);
+        ta.setSelectionRange(0, 0);
+      } else if (e.key === 'ArrowDown' && atEnd && sentIndex >= 0) {
+        e.preventDefault();
+        sentIndex = sentIndex + 1 < sent.length ? sentIndex + 1 : -1;
+        setText(sentIndex >= 0 ? sent[sentIndex] : '');
+      }
     }
   });
-  ta.addEventListener('blur', () => setTimeout(closeMention, 150));
+  ta.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement !== ta) closeMenu();
+  }, 150));
+  box.addEventListener('mousedown', (e) => {
+    // Clicking the empty part of the box puts the caret in the text.
+    if (e.target === box) {
+      e.preventDefault();
+      ta.focus();
+    }
+  });
+
+  ta.addEventListener('paste', (e) => {
+    const data = e.clipboardData;
+    if (!data) return;
+    if (data.files.length) {
+      e.preventDefault();
+      void readFiles([...data.files]);
+      return;
+    }
+    const text = data.getData('text/plain');
+    if (text.length > 1500 || lineCount(text) > 20) {
+      e.preventDefault();
+      pastes += 1;
+      addAttachments([{ name: `Pasted text #${pastes}`, path: '', content: text.slice(0, MAX_ATTACHMENT_CHARS), truncated: text.length > MAX_ATTACHMENT_CHARS || undefined }]);
+    }
+  });
+
+  let depth = 0;
+  root.addEventListener('dragenter', (e) => {
+    if (!hasDropData(e)) return;
+    depth++;
+    root.classList.add('dropping');
+  });
+  root.addEventListener('dragleave', () => {
+    depth = Math.max(0, depth - 1);
+    if (!depth) root.classList.remove('dropping');
+  });
+  root.addEventListener('dragover', (e) => {
+    if (!hasDropData(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+  root.addEventListener('drop', (e) => {
+    depth = 0;
+    root.classList.remove('dropping');
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    e.preventDefault();
+    const uriList = dt.getData('application/vnd.code.uri-list') || dt.getData('text/uri-list');
+    const uris = uriList
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith('#'));
+    if (uris.length) {
+      post({ type: 'attachUris', uris });
+      return;
+    }
+    if (dt.files.length) {
+      void readFiles([...dt.files]);
+      return;
+    }
+    const text = dt.getData('text/plain');
+    if (text) {
+      const ta2 = els!.ta;
+      ta2.setRangeText(text, ta2.selectionStart, ta2.selectionEnd, 'end');
+      autoGrow(ta2);
+      renderToolbar();
+    }
+  });
 }
 
-function autoGrow(ta: HTMLTextAreaElement, max = 220): void {
+function hasDropData(e: DragEvent): boolean {
+  const types = [...(e.dataTransfer?.types ?? [])];
+  return types.includes('Files') || types.includes('text/uri-list') || types.includes('application/vnd.code.uri-list');
+}
+
+async function readFiles(files: File[]): Promise<void> {
+  const ok: Attachment[] = [];
+  const skipped: string[] = [];
+  for (const f of files) {
+    try {
+      const text = await f.text();
+      if (text.slice(0, 8000).includes('\u0000')) {
+        skipped.push(`${f.name} (binary)`);
+        continue;
+      }
+      ok.push({ name: f.name, path: '', content: text.slice(0, MAX_ATTACHMENT_CHARS), truncated: text.length > MAX_ATTACHMENT_CHARS || undefined });
+    } catch {
+      skipped.push(f.name);
+    }
+  }
+  addAttachments(ok);
+  if (skipped.length) toast(`Not attached: ${skipped.join(', ')}. Only text files can be attached.`, 'error');
+}
+
+function autoGrow(ta: HTMLTextAreaElement, max = 240): void {
   ta.style.height = 'auto';
-  // Inputs use border-box sizing, so the borders have to be added back.
   const border = ta.offsetHeight - ta.clientHeight;
   ta.style.height = `${Math.min(ta.scrollHeight + border, max)}px`;
 }
 
-/**
- * Setup textareas grow with their text, up to a limit. They sit in column
- * flexboxes, where one may also be stretched to fill its card, so the text's
- * own height is measured with flexing switched off.
- */
-const GROW_MAX = 340;
-function growToText(ta: HTMLTextAreaElement): void {
-  ta.style.flex = 'none';
-  autoGrow(ta, GROW_MAX);
-  ta.style.flex = '';
+function growAll(root: ParentNode): void {
+  root.querySelectorAll<HTMLTextAreaElement>('textarea.grow-ta').forEach((t) => autoGrow(t, 260));
 }
-function growAll(): void {
-  document.querySelectorAll<HTMLTextAreaElement>('textarea.grow').forEach(growToText);
-}
-let alignFrame = 0;
-window.addEventListener('resize', () => {
-  if (mode !== 'room' || roomView !== 'alignment' || alignFrame) return;
-  alignFrame = requestAnimationFrame(() => {
-    alignFrame = 0;
-    updateViewTabs();
-  });
-});
 
-let growFrame = 0;
-window.addEventListener('resize', () => {
-  if (mode !== 'setup' || growFrame) return;
-  growFrame = requestAnimationFrame(() => {
-    growFrame = 0;
-    growAll();
-  });
-});
 document.addEventListener('input', (e) => {
   const t = e.target;
-  if (t instanceof HTMLTextAreaElement && t.classList.contains('grow')) growToText(t);
+  if (t instanceof HTMLTextAreaElement && t.classList.contains('grow-ta')) autoGrow(t, 260);
 });
 
-function sendRemark(): void {
-  if (!room) return;
-  const text = room.textarea.value.trim();
-  if (!text) return;
-  post({ type: 'send', text });
-  room.textarea.value = '';
-  autoGrow(room.textarea);
-  closeMention();
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && pop && document.activeElement !== els?.ta) {
+    closePop();
+    els?.ta.focus();
+  }
+});
+
+let alignFrame = 0;
+let alignWidth = 0;
+window.addEventListener('resize', () => {
+  if (alignFrame || isDraft()) return;
+  alignFrame = requestAnimationFrame(() => {
+    alignFrame = 0;
+    // The evolution chart is drawn to the chat's width.
+    if (Math.abs((els?.list.clientWidth ?? 0) - alignWidth) > 40) renderTranscript();
+  });
+});
+
+function updateMenu(): void {
+  if (!els) return;
+  const ta = els.ta;
+  const value = ta.value;
+  const pos = ta.selectionStart ?? value.length;
+  if (value.startsWith('/') && !value.includes('\n')) {
+    const { items } = suggestions(COMMANDS, value.slice(0, pos));
+    if (!items.length) return closeMenu();
+    if (menu.mode !== 'slash' || !menu.open) menu.index = 0;
+    menu.mode = 'slash';
+    menu.items = items.slice(0, 60);
+    menu.index = Math.min(menu.index, menu.items.length - 1);
+    menu.open = true;
+    renderMenu();
+    return;
+  }
+  const m = /(^|\s)@([\p{L}\p{N}._-]*)$/u.exec(value.slice(0, pos));
+  if (m) {
+    const q = m[2].toLowerCase();
+    const items = aiList()
+      .filter((p) => p.name.toLowerCase().includes(q))
+      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
+    if (items.length) {
+      if (menu.mode !== 'mention' || !menu.open) menu.index = 0;
+      menu.mode = 'mention';
+      menu.mentions = items;
+      menu.index = Math.min(menu.index, items.length - 1);
+      menu.mentionStart = pos - m[2].length - 1;
+      menu.open = true;
+      renderMenu();
+      return;
+    }
+  }
+  closeMenu();
 }
 
-function updateMention(): void {
-  if (!room) return;
-  const ta = room.textarea;
-  const pos = ta.selectionStart ?? ta.value.length;
-  const m = /(^|\s)@([\p{L}\p{N}._-]*)$/u.exec(ta.value.slice(0, pos));
-  if (!m) return closeMention();
-  const q = m[2].toLowerCase();
-  const items = aiList()
-    .filter((p) => p.name.toLowerCase().includes(q))
-    .sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
-  if (!items.length) return closeMention();
-  mention.open = true;
-  mention.items = items;
-  mention.index = Math.min(mention.index, items.length - 1);
-  mention.start = pos - m[2].length - 1;
-  renderMention();
-}
-
-function renderMention(): void {
-  if (!room) return;
-  room.mention.classList.toggle('hidden', !mention.open);
-  room.mention.replaceChildren(
-    ...mention.items.map((p, i) =>
-      h(
-        'div',
-        {
-          class: `mention-item${i === mention.index ? ' active' : ''}`,
-          onmousedown: (e: Event) => {
-            e.preventDefault();
-            mention.index = i;
-            chooseMention();
+function renderMenu(): void {
+  if (!els) return;
+  els.menu.classList.toggle('hidden', !menu.open);
+  if (!menu.open) return;
+  if (pop) closePop();
+  if (menu.mode === 'mention') {
+    els.menu.replaceChildren(
+      ...menu.mentions.map((p, i) =>
+        h(
+          'div',
+          {
+            class: `menu-item${i === menu.index ? ' active' : ''}`,
+            role: 'option',
+            onmousedown: (e: Event) => {
+              e.preventDefault();
+              menu.index = i;
+              chooseMenu(false);
+            },
           },
-        },
-        avatar(p),
-        h('span', { class: 'mention-name' }, p.name),
-        h('span', { class: 'muted small' }, p.role),
+          h('span', { class: 'dot', style: { '--pc': p.color } }),
+          h('span', { class: 'menu-label' }, p.name),
+          h('span', { class: 'menu-detail' }, p.role),
+        ),
       ),
-    ),
-  );
+    );
+  } else {
+    els.menu.replaceChildren(
+      ...menu.items.map((it, i) =>
+        h(
+          'div',
+          {
+            class: `menu-item${i === menu.index ? ' active' : ''}${it.kind === 'run' ? ' run' : ''}`,
+            role: 'option',
+            onmousedown: (e: Event) => {
+              e.preventDefault();
+              menu.index = i;
+              chooseMenu(true);
+            },
+          },
+          it.color ? h('span', { class: 'dot', style: { '--pc': it.color } }) : null,
+          h('span', { class: `menu-label${it.kind === 'command' ? ' mono' : ''}` }, it.label),
+          it.detail ? h('span', { class: 'menu-detail' }, it.detail) : null,
+        ),
+      ),
+    );
+  }
+  els.menu.querySelector('.menu-item.active')?.scrollIntoView({ block: 'nearest' });
 }
 
-function chooseMention(): void {
-  if (!room || !mention.open) return;
-  const p = mention.items[mention.index];
-  const ta = room.textarea;
-  const pos = ta.selectionStart ?? ta.value.length;
-  ta.value = `${ta.value.slice(0, mention.start)}@${p.name} ${ta.value.slice(pos)}`;
-  const caret = mention.start + p.name.length + 2;
-  ta.setSelectionRange(caret, caret);
-  closeMention();
-  ta.focus();
+/** Takes the highlighted suggestion. With run, a finished command runs too. */
+function chooseMenu(run: boolean): void {
+  if (!els || !menu.open) return;
+  const ta = els.ta;
+  if (menu.mode === 'mention') {
+    const p = menu.mentions[menu.index];
+    const pos = ta.selectionStart ?? ta.value.length;
+    ta.value = `${ta.value.slice(0, menu.mentionStart)}@${p.name} ${ta.value.slice(pos)}`;
+    const caret = menu.mentionStart + p.name.length + 2;
+    ta.setSelectionRange(caret, caret);
+    closeMenu();
+    autoGrow(ta);
+    renderToolbar();
+    return;
+  }
+  const it = menu.items[menu.index];
+  if (!it) return;
+  const before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
+  const parsed = parse(COMMANDS, before);
+  if (it.kind === 'run') {
+    submit();
+    return;
+  }
+  if (it.kind === 'command') {
+    const cmd = it.cmd!;
+    const needsArgs = (cmd.args ?? []).length > 0;
+    const exact = parsed.name.toLowerCase() === cmd.name;
+    if (run && (!needsArgs || (cmd.args ?? []).every((a) => a.optional)) && (exact || !needsArgs)) {
+      setText(`/${cmd.name}`);
+      submit();
+      return;
+    }
+    setText(`/${cmd.name}${needsArgs ? ' ' : ''}`);
+    ta.focus();
+    updateMenu();
+    return;
+  }
+  // An argument value.
+  const next = `${ta.value.slice(0, parsed.partialStart)}${it.value} `;
+  setText(next);
+  ta.setSelectionRange(next.length, next.length);
+  const cmd = parsed.cmd;
+  const last = !cmd || parsed.index >= (cmd.args?.length ?? 0) - 1;
+  if (run && last) {
+    submit();
+    return;
+  }
+  updateMenu();
 }
 
-function closeMention(): void {
-  mention.open = false;
-  mention.index = 0;
-  room?.mention.classList.add('hidden');
+function closeMenu(): void {
+  menu.open = false;
+  menu.index = 0;
+  els?.menu.classList.add('hidden');
 }
 
 // ===================================================================== go

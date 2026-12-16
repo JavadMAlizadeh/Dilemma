@@ -53,11 +53,24 @@ async function pickFiles(): Promise<{ attachments: Attachment[]; skipped: string
     openLabel: 'Attach',
     defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
   });
+  const { attachments, skipped } = await readUris(uris ?? []);
+  return { attachments, skipped };
+}
+
+/** Reads files as text attachments; folders are returned as folders to share. */
+async function readUris(uris: vscode.Uri[]): Promise<{ attachments: Attachment[]; folders: string[]; skipped: string[] }> {
   const attachments: Attachment[] = [];
+  const folders: string[] = [];
   const skipped: string[] = [];
-  for (const uri of uris ?? []) {
+  for (const uri of uris) {
     const name = vscode.workspace.asRelativePath(uri);
     try {
+      const stat = await vscode.workspace.fs.stat(uri);
+      if (stat.type & vscode.FileType.Directory) {
+        if (uri.scheme === 'file') folders.push(uri.fsPath);
+        else skipped.push(`${name} (not a local folder)`);
+        continue;
+      }
       const bytes = await vscode.workspace.fs.readFile(uri);
       if (bytes.subarray(0, 8000).includes(0)) {
         skipped.push(`${name} (binary)`);
@@ -74,7 +87,21 @@ async function pickFiles(): Promise<{ attachments: Attachment[]; skipped: string
       skipped.push(`${name} (${err instanceof Error ? err.message : String(err)})`);
     }
   }
-  return { attachments, skipped };
+  return { attachments, folders, skipped };
+}
+
+/** Attachments as the webview sent them, checked and capped. */
+function cleanAttachments(list: unknown): Attachment[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((a): a is Attachment => !!a && typeof a.content === 'string')
+    .slice(0, 50)
+    .map((a) => ({
+      name: str(a.name, 'attachment').slice(0, 200),
+      path: str(a.path),
+      content: a.content.slice(0, MAX_ATTACHMENT_CHARS),
+      truncated: a.truncated || a.content.length > MAX_ATTACHMENT_CHARS || undefined,
+    }));
 }
 
 function str(v: unknown, fallback = ''): string {
@@ -86,11 +113,7 @@ function applyDraft(target: Meeting, src: Meeting): void {
   target.title = str(src.title).slice(0, 200);
   target.agenda = str(src.agenda);
   target.context = str(src.context);
-  if (Array.isArray(src.attachments)) {
-    target.attachments = src.attachments
-      .filter((a) => a && typeof a.content === 'string')
-      .map((a) => ({ name: str(a.name, 'attachment'), path: str(a.path), content: a.content, truncated: a.truncated || undefined }));
-  }
+  if (Array.isArray(src.attachments)) target.attachments = cleanAttachments(src.attachments);
   if (Array.isArray(src.folders)) {
     target.folders = [...new Set(src.folders.filter((f): f is string => typeof f === 'string' && f.trim() !== ''))];
   }
@@ -333,8 +356,30 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
         return;
       }
       case 'send':
-        session.say(msg.text);
+        session.say(str(msg.text), cleanAttachments(msg.attachments));
         return;
+      case 'configure':
+        if (m.status === 'draft' || !msg.patch || typeof msg.patch !== 'object') return;
+        session.configure(msg.patch);
+        return;
+      case 'history':
+        await vscode.commands.executeCommand('dilemma.history');
+        return;
+      case 'attachUris': {
+        const uris: vscode.Uri[] = [];
+        for (const raw of Array.isArray(msg.uris) ? msg.uris : []) {
+          try {
+            if (typeof raw === 'string' && raw.trim()) uris.push(vscode.Uri.parse(raw.trim(), true));
+          } catch {
+            /* not a URI */
+          }
+        }
+        const { attachments, folders, skipped } = await readUris(uris);
+        if (attachments.length) post({ type: 'attachments', attachments });
+        if (folders.length) post({ type: 'folders', folders });
+        if (skipped.length) post({ type: 'toast', level: 'error', text: `Not attached: ${skipped.join(', ')}` });
+        return;
+      }
       case 'continue':
         session.continue();
         return;

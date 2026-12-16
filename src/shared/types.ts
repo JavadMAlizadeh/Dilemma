@@ -128,6 +128,8 @@ export interface MeetingMessage {
   interrupted?: boolean;
   /** On error messages: the turn to run again when the user presses Retry. */
   retry?: { participantId: string; turnKind: TurnKind };
+  /** On the human's remarks: names of the files attached with it (their text is in Meeting.attachments). */
+  attachments?: string[];
 }
 
 /** A folder the invitees may open and search, read-only. */
@@ -268,11 +270,24 @@ export type HostToWebview =
   | { type: 'folders'; folders: FolderPath[] }
   | { type: 'toast'; level: 'info' | 'error'; text: string };
 
+/** What can change in a meeting that has started. */
+export interface MeetingPatch {
+  title?: string;
+  settings?: Partial<MeetingSettings>;
+  folders?: FolderPath[];
+}
+
 export type WebviewToHost =
   | { type: 'ready' }
   | { type: 'updateDraft'; meeting: Meeting }
   | { type: 'start'; meeting: Meeting }
-  | { type: 'send'; text: string }
+  /** A remark, with files to attach for everyone from now on. */
+  | { type: 'send'; text: string; attachments?: Attachment[] }
+  /** Change a meeting that has started: settings, title, folders. */
+  | { type: 'configure'; patch: MeetingPatch }
+  /** Files or folders dropped on the view (VS Code URIs): files are attached, folders shared. */
+  | { type: 'attachUris'; uris: string[] }
+  | { type: 'history' }
   | { type: 'continue' }
   | { type: 'pause' }
   | { type: 'stop' }

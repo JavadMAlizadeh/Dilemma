@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { TurnAborted, TurnError, type Logger, type TurnRequest, type TurnResult } from '../providers/types';
 import type {
+  Attachment,
   LiveTurn,
   Meeting,
+  MeetingPatch,
   MeetingMessage,
   MessageKind,
   ProviderId,
@@ -44,6 +46,11 @@ export interface SessionEvents {
   turnEnd: [{ messageId: string }];
 }
 
+interface PendingRemark {
+  text: string;
+  attachments: string[];
+}
+
 interface QueueItem {
   participantId: string;
   kind: TurnKind;
@@ -72,7 +79,8 @@ export class MeetingSession {
   private awaitingUser = false;
   private pauseRequested = false;
   private concludeRequested = false;
-  private pendingUser: string[] = [];
+  /** Remarks sent while someone was speaking, heard once they finish. */
+  private pendingUser: PendingRemark[] = [];
   private current?: CurrentTurn;
   private disposed = false;
   private stateTimer?: NodeJS.Timeout;
@@ -123,7 +131,7 @@ export class MeetingSession {
       queue: this.queue.map((q) => q.participantId),
       awaitingUser: !this.running && this.awaitingUser && m.status === 'active',
       pauseRequested: this.pauseRequested || this.concludeRequested,
-      pendingUser: [...this.pendingUser],
+      pendingUser: this.pendingUser.map((r) => r.text),
       plannedRoundsDone:
         m.round > m.settings.rounds || (m.round === m.settings.rounds && !this.queue.some((q) => q.kind === 'speech')),
       analyzing: [...this.analyses.keys()],
@@ -148,18 +156,24 @@ export class MeetingSession {
     void this.pump();
   }
 
-  /** The human speaks. Mentioned invitees (@Name) answer first; otherwise the room responds. */
-  say(raw: string): void {
-    const text = raw.trim();
+  /**
+   * The human speaks. Mentioned invitees (@Name) answer first; otherwise the room responds.
+   * Attached files join the meeting's attachments, so every later turn sees them.
+   */
+  say(raw: string, attachments: Attachment[] = []): void {
     const m = this.meeting;
-    if (!text || m.status === 'draft' || this.disposed) return;
+    if (m.status === 'draft' || this.disposed) return;
+    const names = this.attach(attachments);
+    const text = raw.trim() || (names.length ? `I've attached ${names.join(', ')}.` : '');
+    if (!text) return;
     if (this.running) {
-      this.pendingUser.push(text);
-      this.emitState();
+      this.pendingUser.push({ text, attachments: names });
+      if (names.length) this.changed();
+      else this.emitState();
       return;
     }
     if (m.status === 'concluded') this.reopenInternal();
-    this.appendHuman(text);
+    this.appendHuman(text, names);
     const mentioned = this.mentions(text);
     if (mentioned.length) {
       this.queueDirected(mentioned);
@@ -168,6 +182,33 @@ export class MeetingSession {
     }
     this.changed();
     void this.pump();
+  }
+
+  /**
+   * Changes a meeting that has started. Settings take effect from the next turn
+   * (rounds, answer length, order, chair...); folders from the next turn too.
+   */
+  configure(patch: MeetingPatch): void {
+    const m = this.meeting;
+    if (this.disposed) return;
+    if (typeof patch.title === 'string') m.title = patch.title.trim().slice(0, 200);
+    if (patch.settings) {
+      const s = patch.settings;
+      const next = { ...m.settings };
+      if (s.rounds !== undefined) next.rounds = Math.max(1, Math.min(12, Math.round(Number(s.rounds)) || next.rounds));
+      if (s.responseLength && ['brief', 'standard', 'detailed'].includes(s.responseLength)) next.responseLength = s.responseLength;
+      if (s.turnOrder === 'fixed' || s.turnOrder === 'shuffle') next.turnOrder = s.turnOrder;
+      if (typeof s.pauseAfterRound === 'boolean') next.pauseAfterRound = s.pauseAfterRound;
+      if (typeof s.closingStatements === 'boolean') next.closingStatements = s.closingStatements;
+      if (typeof s.trackAlignment === 'boolean') next.trackAlignment = s.trackAlignment;
+      if (typeof s.workspaceAccess === 'boolean') next.workspaceAccess = s.workspaceAccess;
+      if (typeof s.chairId === 'string' && aiParticipants(m).some((p) => p.id === s.chairId)) next.chairId = s.chairId;
+      m.settings = next;
+    }
+    if (Array.isArray(patch.folders)) {
+      m.folders = [...new Set(patch.folders.filter((f) => typeof f === 'string' && f.trim() !== ''))];
+    }
+    this.changed();
   }
 
   /** Resume a paused round, or start the next one. */
@@ -344,7 +385,7 @@ export class MeetingSession {
       this.running = false;
       // Remarks typed while the last turn ran are part of the record even when the room stops.
       if (this.pendingUser.length && !this.disposed) {
-        for (const text of this.pendingUser.splice(0)) this.appendHuman(text);
+        for (const r of this.pendingUser.splice(0)) this.appendHuman(r.text, r.attachments);
         this.awaitingUser = this.meeting.status === 'active';
         this.changed();
       }
@@ -431,9 +472,9 @@ export class MeetingSession {
 
   private flushPendingUser(): boolean {
     if (!this.pendingUser.length) return false;
-    for (const text of this.pendingUser.splice(0)) {
-      this.appendHuman(text);
-      this.queueDirected(this.mentions(text));
+    for (const r of this.pendingUser.splice(0)) {
+      this.appendHuman(r.text, r.attachments);
+      this.queueDirected(this.mentions(r.text));
     }
     this.changed();
     return true;
@@ -623,7 +664,7 @@ export class MeetingSession {
 
   // ---------------------------------------------------------------- helpers
 
-  private appendHuman(text: string): void {
+  private appendHuman(text: string, attachments: string[] = []): void {
     const human = humanOf(this.meeting);
     if (!human) return;
     const msg: MeetingMessage = {
@@ -633,8 +674,35 @@ export class MeetingSession {
       text,
       round: this.meeting.round,
       ts: Date.now(),
+      attachments: attachments.length ? attachments : undefined,
     };
     this.meeting.messages.push(msg);
+  }
+
+  /**
+   * Adds files to the meeting's attachments and returns the names they go by.
+   * A file attached again (same path) replaces its earlier text; another file
+   * with a name already in use gets "name (2)".
+   */
+  private attach(files: Attachment[]): string[] {
+    const m = this.meeting;
+    const names: string[] = [];
+    for (const f of files) {
+      if (!f || typeof f.content !== 'string') continue;
+      const same = f.path ? m.attachments.find((a) => a.path === f.path) : undefined;
+      if (same) {
+        same.content = f.content;
+        same.truncated = f.truncated || undefined;
+        names.push(same.name);
+        continue;
+      }
+      const base = (f.name || 'attachment').slice(0, 200);
+      let name = base;
+      for (let i = 2; m.attachments.some((a) => a.name === name); i++) name = `${base} (${i})`;
+      m.attachments.push({ name, path: f.path || '', content: f.content, truncated: f.truncated || undefined });
+      names.push(name);
+    }
+    return names;
   }
 
   private system(text: string): void {

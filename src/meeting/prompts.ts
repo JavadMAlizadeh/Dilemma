@@ -108,7 +108,8 @@ export function transcriptText(m: Meeting, maxChars: number): string {
       msg.kind === 'conclusion' ? 'conclusion' : '',
       msg.interrupted ? 'cut off' : '',
     ].filter(Boolean);
-    entries.push(`${label(p)}${tags.length ? ` [${tags.join(', ')}]` : ''}:\n${msg.text.trim()}`);
+    const files = msg.attachments?.length ? `\n(Attached: ${msg.attachments.join(', ')}; see ATTACHED above.)` : '';
+    entries.push(`${label(p)}${tags.length ? ` [${tags.join(', ')}]` : ''}:\n${msg.text.trim()}${files}`);
   }
   const kept: string[] = [];
   let total = 0;

@@ -19,11 +19,11 @@ If a CLI lives somewhere else, set its path in the settings (see below). Run **D
 
 ### Signing in and out
 
-Dilemma checks whether each CLI is signed in whenever the view opens or VS Code regains focus, and treats a signed-out provider as unavailable. Click a provider in the provider bar to sign in (a terminal runs `claude auth login`, `codex login` or `agy login`; Dilemma notices when it's done) or to sign out (`claude auth logout`, `codex logout`, `agy logout`). The CLIs share their sign-in with their VS Code extensions, so signing out in one signs out the other.
+Dilemma checks whether each CLI is signed in whenever the view opens or VS Code regains focus, and treats a signed-out provider as unavailable. Open the **Providers** window (the plug icon in the composer, or `/providers`) and click a provider to sign in (a terminal runs `claude auth login`, `codex login` or `agy login`; Dilemma notices when it's done) or to sign out (`claude auth logout`, `codex logout`, `agy logout`). The CLIs share their sign-in with their VS Code extensions, so signing out in one signs out the other.
 
 ### Adding providers
 
-**Add provider** in the provider bar at the top of the setup (or **Dilemma: Add Provider…**) adds a brand:
+**Add provider** in the Providers window (or **Dilemma: Add Provider…**) adds a brand:
 
 - **Language models in VS Code.** Every model another extension offers through VS Code's language model API, grouped by vendor. GitHub Copilot is the usual one: add it and its models (GPT, Claude, Gemini and others, depending on your plan) become seats. The first turn asks you to allow Dilemma to use them. These invitees can open the meeting's folders through read-only tools Dilemma gives them.
 - **A command-line tool.** Any CLI that takes a prompt and prints an answer, for example `ollama run {model}` or `copilot -p {prompt} --model {model}`. `{model}` becomes the invitee's model and `{prompt}` the prompt; without `{prompt}` the prompt goes to stdin. You list the model ids to offer.
@@ -46,44 +46,70 @@ To run from source, open this folder in VS Code and press F5 (**Run Dilemma**).
 
 ## Holding a meeting
 
-1. Open the **Dilemma** view. It starts in the Activity Bar; drag it into the secondary sidebar to keep it beside Claude Code, Codex and Antigravity. The view opens on a new meeting's setup with two cards: yours, as host, and **Invite another**. **+** at the top of the view starts another one. You can also select text in an editor and choose **Discuss Selection in a Meeting** from the context menu; the selection is attached.
-2. Describe **the dilemma**: the question, the options and constraints, and what a good outcome looks like. Add background and attach files or editor selections if they help. **Add folder…** lets every invitee open and search the files in a folder themselves, read-only, instead of you attaching them one by one.
-3. Seat your **invitees**. The **Invite another** card at the end of the grid adds one with the provider and model you pick, so the same brand can sit at the table several times (Claude on Fable and Claude on Opus, say). New invitees are named after their seat, such as "Claude - Opus 5.5"; the name follows when you change the model, until you type your own. For each one, pick the provider, the model and the reasoning effort, then give them a role and a character. Pick one of the presets (The Skeptic, Devil's Advocate, Pragmatic Engineer, Visionary Strategist, Risk Officer, CFO, User Advocate, Research Scientist, Ethicist, Delivery Lead, First-Principles Thinker, Senior Reviewer) or write your own. The flask button asks an invitee to introduce themselves, which is a quick way to check that the model works. You can seat up to 8 invitees, and several can use the same provider.
-4. Your own card is your seat. Add your stake or perspective if you want the invitees to know it.
-5. Choose how the meeting runs:
-   - **Discussion rounds**: how many times everyone speaks.
-   - **Answer length**: brief, standard or detailed.
-   - **Speaking order**: the same every round, or shuffled.
-   - **Conclusion written by**: the invitee who chairs the conclusion.
-   - **Give me the floor after each round**: the meeting waits for you between rounds. Turn this off to let it run to the conclusion on its own.
-   - **Closing statements**: each invitee states a final recommendation and their confidence before the conclusion.
-   - **Map the alignment after each round**: after every round and after the conclusion, the conclusion writer's model maps where everyone stands, for the Alignment charts. Each map is one short extra call.
-   - **Invitees may read this workspace**: lets invitees open and search files in your first workspace folder to ground their arguments. They can't change anything (see [How it works](#how-it-works)).
-6. Choose **Start meeting**.
+The Dilemma view is one chat, in the style of Claude Code. It starts in the Activity Bar; drag it into the secondary sidebar to keep it beside Claude Code, Codex and Antigravity. **+** at the top of the view starts a new meeting and the clock opens **History**. You can also select text in an editor and choose **Discuss Selection in a Meeting**; the selection is attached.
 
-### In the room
+There is no setup form: everything happens in the composer at the bottom.
 
-- Speak at any time. A remark you send while someone is talking is heard as soon as they finish.
-- Write `@name` to put a question to one invitee; they answer next, in place of their regular turn that round. With seat names, `@Opus 5.5` or the full name works, and `@Claude` asks every Claude invitee.
-- Click a person at the top to give them the floor next.
-- **Pause** stops after the current speaker. **Stop** cuts the speaker off and keeps what they said so far. **Conclude** moves on to the closing statements and the conclusion.
+1. **Seat your invitees.** They sit in the composer's bottom row as chips showing their model and effort, for example "● Opus 5.5 High". **+ Invite** seats another; click a chip to change its provider, model, effort, name, role, character (one of the presets or your own) and color. The same brand can sit at the table several times, on different models, up to 8 invitees. New invitees are named after their seat, such as "Claude - Opus 5.5"; the name follows the model until you type your own.
+2. **Write the dilemma and press Enter.** What you send first becomes the question on the table, and the meeting starts. Be specific: the options, the constraints and what a good outcome looks like. If something is missing (nobody is invited, say), Dilemma tells you in the chat and offers a fix; the dilemma stays and **Start meeting** (or `/start`) starts it later.
+
+Each section of the old setup has one icon in the bottom row, which opens its window:
+
+| Icon | Window | What's in it |
+| --- | --- | --- |
+| 📎 | **Attachments and folders** | Attach files, share a folder that invitees may open and search (read-only), or attach the editor selection. |
+| 👥 | **Invitees** | You (your name, role and stake) and every invitee, plus **Invite another**. The flask button asks an invitee to introduce themselves, a quick way to check its model works. |
+| ⚙ | **How the meeting runs** | Discussion rounds, answer length (brief, standard, detailed), speaking order, who writes the conclusion, the floor after each round, closing statements, alignment maps, reading this workspace, the title and the background. |
+| 🔌 | **Providers** | Sign in or out, remove a provider, **Add provider**, **Re-check**. |
+
+Next to the icons, **3 rounds** opens the meeting settings and **Floor / Auto** switches between waiting for you after each round and running to the conclusion on its own.
+
+You can also drop files on the composer or paste them. Long pasted text becomes an attachment ("Pasted text #1"), as in Claude Code.
+
+### Slash commands
+
+Type `/` for the command menu. It completes command names, then each argument (providers, models, invitees, presets, levels). Invitees can be named in full, in part, or by number (`/model 2 sonnet`).
+
+| Command | What it does |
+| --- | --- |
+| `/invite [provider] [model] [character]` | Seat an invitee, e.g. `/invite codex gpt-6.3-astra skeptic` |
+| `/remove`, `/model`, `/provider`, `/effort`, `/character`, `/role`, `/rename` `<invitee> …` | Change an invitee before the meeting starts |
+| `/test <invitee>` | Ask an invitee to introduce themselves |
+| `/name`, `/me` | Your name, and your stake or perspective |
+| `/title`, `/background` | Name the meeting; facts everyone should know |
+| `/rounds <n>`, `/length`, `/order`, `/chair` | How the meeting runs; these work during the meeting too |
+| `/floor`, `/closing`, `/automap`, `/workspace` `[on\|off]` | Toggles; without an argument they flip |
+| `/attach`, `/folder`, `/selection` | Add files, a folder, the editor selection |
+| `/ask`, `/continue`, `/pause`, `/stop`, `/conclude`, `/retry`, `/reopen` | Run the meeting |
+| `/map`, `/align` | Map stages that have no alignment map; jump to the latest one |
+| `/new`, `/history`, `/export`, `/duplicate`, `/copy`, `/providers`, `/help` | Everything else |
+
+Up and Down in an empty composer walk through what you sent.
+
+### In the meeting
+
+- Speak at any time. A remark you send while someone is talking is queued above the composer and heard as soon as they finish. Files you attach go with your remark, and every invitee sees them from then on.
+- Write `@name` to put a question to one invitee; they answer next, in place of their regular turn that round. With seat names, `@Opus 5.5` or the full name works, and `@Claude` asks every Claude invitee. Clicking an invitee's chip opens their card, where **Give the floor** lets them speak next.
+- While someone speaks, the line above the composer says who and what they are doing. **Esc** (or the stop button) cuts them off and keeps what they said so far; **Pause** stops after them; **Conclude** moves on to the closing statements and the conclusion.
+- Settings changed during the meeting (rounds, answer length, order, chair, the floor, folders) apply from the next turn.
 - When you have the floor, start the next round, conclude, or ask for one more round once the planned rounds are done.
 - If a model fails to answer, its message offers **Retry**. You can also carry on without that invitee, or go back to the setup if nobody has spoken yet.
 - Writing after the conclusion reopens the meeting for an extra round.
-- **Export minutes** saves the meeting as Markdown: the dilemma, the participants and their models, the conclusion, the alignment and the full transcript.
+- **Export minutes** (or `/export`) saves the meeting as Markdown: the dilemma, the participants and their models, the conclusion, the alignment and the full transcript.
 
 ### Alignment
 
-Switch the room from **Discussion** to **Alignment** to see how the members' thinking overlaps:
+Alignment is part of the chat. After each round, a card shows where everyone stands:
 
-- **Consensus**: the mean agreement between every pair of members, 0–100, for each round and the final positions.
-- **Positions by stage**: each member's position at the end of every round and after the conclusion. Members in the same color hold the same position, and a cell marked *changed* means that member moved.
-- **Who agrees with whom**: pairwise agreement for the stage you pick, with the positions and a one-line summary.
-- **Agreement with the decision** (final stage): how closely each member's final position matches the conclusion.
+- **Consensus**: the mean agreement between every pair of members, 0–100, with the change since the last map.
+- **Positions**: each position and who holds it, with their confidence. *moved* marks a member who changed position.
+- **Who agrees with whom** (folded): pairwise agreement for that stage.
 
-Hover over or focus a cell or a point for the member's own words. Maps are made in the background, so the meeting never waits for them. If a map fails, or alignment tracking was off, **Map** fills in the missing stages.
+After the conclusion, the final card adds each member's **agreement with the decision** and **how the meeting evolved**: consensus over the rounds and every member's position at every stage.
 
-The meeting runs inside the Dilemma view. **History** (the clock at the top of the view) lists your past meetings: pick one to open it, or use its buttons to rename, export or delete it. A meeting keeps running while the view shows another one.
+Hover over or focus a member, a cell or a point for their own words. Maps are made in the background, so the meeting never waits for them. If a map fails, its card offers **Try again**; if alignment maps were off, `/map` (or the button after the conclusion) maps the missing stages.
+
+A meeting keeps running while the view shows another one.
 
 ## How it works
 
@@ -165,5 +191,5 @@ npm run package      # build dist-vsix/dilemma-0.3.0.vsix
 | `src/meeting/store.ts`, `minutes.ts` | Saving meetings, exporting minutes |
 | `src/ui/` | The Dilemma view and its message handling |
 | `src/shared/` | Types, character presets and helpers shared with the webview |
-| `webview/` | The setup screen, the meeting room and the Alignment charts (`alignment.ts`) |
+| `webview/` | The chat (`main.ts`), slash commands (`commands.ts`), DOM helpers (`dom.ts`) and the alignment cards and charts (`alignment.ts`) |
 | `scripts/` | Engine tests, the smoke test and the UI preview |

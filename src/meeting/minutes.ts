@@ -97,7 +97,8 @@ export function meetingToMarkdown(m: Meeting): string {
     const who = p ? `**${p.name}**${p.role ? ` (${p.role})` : ''}` : '**Unknown**';
     const tag = msg.kind === 'closing' ? ' — closing statement' : '';
     const cut = msg.interrupted ? ' _(cut off)_' : '';
-    out.push(`${who}${tag}${cut}:`, '', msg.text.trim(), '');
+    const files = msg.attachments?.length ? `_Attached: ${msg.attachments.map((n) => `\`${n}\``).join(', ')}_` : '';
+    out.push(`${who}${tag}${cut}:`, '', msg.text.trim(), '', ...(files ? [files, ''] : []));
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n');
 }

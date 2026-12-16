@@ -7,6 +7,7 @@ import { buildArgs, splitCommand } from '../src/providers/command';
 import { withoutDuplicates } from '../src/providers/registry';
 import { initials, seatName } from '../src/shared/util';
 import { meetingToMarkdown } from '../src/meeting/minutes';
+import { argsOf, missingArg, parse, suggestions, type Command } from '../webview/commands';
 import { MeetingSession } from '../src/meeting/session';
 import { TurnAborted, TurnError, type TurnRequest, type TurnResult } from '../src/providers/types';
 import type { Meeting, ProviderInfo, SessionState } from '../src/shared/types';
@@ -84,6 +85,7 @@ function setup(
   meeting.settings.closingStatements = opts.closing ?? true;
   meeting.settings.trackAlignment = opts.alignment ?? false;
   const calls: Call[] = [];
+  const prompts: string[] = [];
   const failOnce = [...(opts.failOnce ?? [])];
   const delay = opts.delay ?? 5;
   const session = new MeetingSession(meeting, {
@@ -101,6 +103,7 @@ function setup(
       }
       const name = /^You are ([^,.]+)/.exec(req.systemPrompt)?.[1] ?? '?';
       const kind = kindOf(req.prompt);
+      prompts.push(req.prompt);
       calls.push({ name, kind });
       const f = failOnce.findIndex((x) => x.name === name && (!x.kind || x.kind === kind));
       if (f >= 0) {
@@ -120,7 +123,7 @@ function setup(
     limits: () => ({ timeoutMs: 5000, maxTranscriptChars: 50000 }),
   });
   const names = meeting.participants.filter((p) => p.kind === 'ai').map((p) => p.name);
-  return { meeting, session, calls, names };
+  return { meeting, session, calls, names, prompts };
 }
 
 /** Resolves once the engine is idle (not running). */
@@ -281,6 +284,60 @@ const tests: [string, () => Promise<void>][] = [
       const human = meeting.messages.findIndex((m) => m.speakerId === 'you');
       const firstAi = meeting.messages.findIndex((m) => m.kind === 'speech' && m.speakerId !== 'you');
       assert.ok(human > firstAi, 'the remark lands after the speaker who was talking');
+    },
+  ],
+  [
+    'files sent with a remark join the attachments, also when sent mid-turn',
+    async () => {
+      const { session, meeting, prompts } = setup({ rounds: 2, pause: true, closing: false, delay: 30 });
+      session.start();
+      await new Promise((r) => setTimeout(r, 20)); // someone is speaking
+      session.say('See the numbers.', [{ name: 'costs.csv', path: '/x/costs.csv', content: 'a,b\n1,2' }]);
+      assert.equal(meeting.attachments.length, 1, 'attached at once, so the next turn sees it');
+      let s = await idle(session);
+      const remark = meeting.messages.find((m) => m.text === 'See the numbers.');
+      assert.deepEqual(remark?.attachments, ['costs.csv']);
+      assert.ok(prompts.at(-1)!.includes('ATTACHED: costs.csv'), 'later turns get the file');
+      assert.ok(prompts.at(-1)!.includes('(Attached: costs.csv'), 'and the transcript says when it came');
+      // The same file again replaces its text; another file with the same name gets "(2)".
+      session.say('', [
+        { name: 'costs.csv', path: '/x/costs.csv', content: 'a,b\n3,4' },
+        { name: 'costs.csv', path: '/y/costs.csv', content: 'other' },
+      ]);
+      s = await idle(session);
+      assert.deepEqual(meeting.attachments.map((a) => a.name), ['costs.csv', 'costs.csv (2)']);
+      assert.equal(meeting.attachments[0].content, 'a,b\n3,4');
+      const last = meeting.messages.filter((m) => m.speakerId === 'you').at(-1);
+      assert.equal(last?.text, "I've attached costs.csv, costs.csv (2).", 'files alone still make a remark');
+      assert.ok(s.awaitingUser);
+    },
+  ],
+  [
+    'configure changes a running meeting: rounds, length, floor, chair, title, folders',
+    async () => {
+      const { session, meeting, calls, names } = setup({ rounds: 1, pause: true, closing: false });
+      session.start();
+      let s = await idle(session);
+      assert.ok(s.plannedRoundsDone);
+      const max = meeting.participants.find((p) => p.name === names[1])!;
+      session.configure({
+        title: '  Renamed  ',
+        settings: { rounds: 2, responseLength: 'brief', pauseAfterRound: false, chairId: max.id, rounds_: 1 } as any,
+        folders: ['/a', '/a', ''],
+      });
+      assert.equal(meeting.title, 'Renamed');
+      assert.equal(meeting.settings.rounds, 2);
+      assert.equal(meeting.settings.responseLength, 'brief');
+      assert.deepEqual(meeting.folders, ['/a']);
+      assert.equal(session.state.plannedRoundsDone, false, 'one more round is planned now');
+      session.configure({ settings: { chairId: 'nobody', rounds: 99 } });
+      assert.equal(meeting.settings.chairId, max.id, 'an unknown chair is ignored');
+      assert.equal(meeting.settings.rounds, 12, 'rounds are capped');
+      session.configure({ settings: { rounds: 2 } });
+      session.continue();
+      s = await idle(session);
+      assert.equal(meeting.status, 'concluded', 'with the floor off, round 2 runs on to the conclusion');
+      assert.equal(seq(calls).at(-1), `${names[1]}:conclusion`);
     },
   ],
   [
@@ -460,6 +517,44 @@ const tests: [string, () => Promise<void>][] = [
       assert.equal(r.defaultModel, 'gpt-6.3-astra');
       const keep = withoutDuplicates([{ id: '', label: 'Default' }, { id: 'x', label: 'X' }]);
       assert.deepEqual(keep.models.map((m) => m.id), ['', 'x'], 'a Default that names no model stays');
+    },
+  ],
+  [
+    'slash commands: invitee names with spaces, completion and missing arguments',
+    async () => {
+      const names = ['Claude - Opus 5.5', 'Claude - Opus 5.5 (2)', 'Codex - GPT-6'];
+      const ran: string[][] = [];
+      const cmds: Command[] = [
+        {
+          name: 'model',
+          group: 'x',
+          desc: 'Change a model',
+          args: [
+            { name: 'invitee', kind: 'invitee', options: () => names.map((value) => ({ value })) },
+            { name: 'model', kind: 'word', options: () => [{ value: 'opus' }, { value: 'sonnet' }] },
+          ],
+          run: (a) => void ran.push(a),
+        },
+        { name: 'rounds', aliases: ['r'], group: 'x', desc: 'Rounds', args: [{ name: 'n', kind: 'word' }], run: () => undefined },
+        { name: 'title', group: 'x', desc: 'Title', args: [{ name: 'text', kind: 'text' }], run: () => undefined },
+      ];
+      let p = parse(cmds, '/model Claude - Opus 5.5 (2) son');
+      assert.deepEqual(p.values, ['Claude - Opus 5.5 (2)'], 'the longest name wins');
+      assert.equal(p.index, 1);
+      assert.deepEqual(argsOf(p), ['Claude - Opus 5.5 (2)', 'son']);
+      p = parse(cmds, '/model @Codex - GPT-6 sonnet');
+      assert.deepEqual(argsOf(p), ['Codex - GPT-6', 'sonnet'], '@ in front of a name is fine');
+      p = parse(cmds, '/model 2 opus');
+      assert.deepEqual(argsOf(p), ['2', 'opus'], 'invitees by number');
+      p = parse(cmds, '/model Claude - O');
+      assert.equal(p.index, 0);
+      assert.equal(p.partial, 'Claude - O', 'an unfinished name is still being typed');
+      assert.deepEqual(suggestions(cmds, '/model Claude - O').items.map((i) => i.value), ['Claude - Opus 5.5', 'Claude - Opus 5.5 (2)']);
+      assert.equal(suggestions(cmds, '/model Codex - GPT-6 s').items[0]?.value, 'sonnet', 'a prefix match comes first');
+      assert.deepEqual(suggestions(cmds, '/r').items.map((i) => i.value), ['rounds'], 'aliases find the command');
+      assert.equal(parse(cmds, '/title  A new  name ').partial, 'A new  name ', 'text takes the rest of the line');
+      assert.match(missingArg(cmds[0], ['Codex - GPT-6']) ?? '', /needs model/);
+      assert.equal(missingArg(cmds[0], ['Codex - GPT-6', 'opus']), undefined);
     },
   ],
   [

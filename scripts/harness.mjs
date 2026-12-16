@@ -224,15 +224,39 @@ const scenarios = {
     init: { type: 'init', meeting: meetingDone, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'concluded' } },
     after: [],
   },
-  align: {
-    init: { type: 'init', meeting: meetingDone, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'concluded' } },
-    after: [],
-    click: ['.view-tab:nth-child(2)'],
-  },
   'align-round': {
-    init: { type: 'init', meeting: { ...meetingDone, alignment: [...alignment.slice(0, 2), { stage: 'r3', round: 3, ts: 5, analystId: 'p-ada', error: 'Claude Code took longer than 600 s and was stopped.', groups: [], positions: [], agreement: [], summary: '' }] }, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'discussion', running: true, analyzing: ['r3'] } },
+    init: { type: 'init', meeting: { ...meetingDone, status: 'active', conclusion: undefined, messages: transcript.concat([msg('system', 'system', 'Round 2 of 3'), { ...msg('p-ada', 'speech', 'Still no hot path named.'), round: 2 }, { ...msg('system', 'system', 'Round 3 of 3'), round: 3 }, { ...msg('p-max', 'speech', 'Pricing engine it is.'), round: 3 }]), alignment: [...alignment.slice(0, 1), { stage: 'r2', round: 2, ts: 5, analystId: 'p-ada', error: 'Claude Code took longer than 600 s and was stopped.', groups: [], positions: [], agreement: [], summary: '' }] }, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'discussion', running: true, speakingId: 'p-nova', speakingKind: 'speech', queue: [], analyzing: ['r3'] } },
+    after: [{ type: 'turnStart', messageId: 'live2', participantId: 'p-nova', kind: 'speech', round: 3 }],
+  },
+  'pop-invitees': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
     after: [],
-    click: ['.view-tab:nth-child(2)', '.stage-btn:nth-of-type(2)'],
+    click: ['.seat-chip:nth-child(2)'],
+  },
+  'pop-settings': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [],
+    click: ['.tool[aria-label="How the meeting runs"]'],
+  },
+  'pop-files': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants, folders: ['/Users/me/code/billing-service'] }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [],
+    click: ['.tool[aria-label="Attachments and folders"]'],
+  },
+  'pop-providers': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [],
+    click: ['.tool[aria-label^="Providers"]'],
+  },
+  slash: {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [],
+    type: '/',
+  },
+  'slash-args': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [],
+    type: '/model Claude - Fa',
   },
 };
 
@@ -246,12 +270,21 @@ for (const [name, sc] of Object.entries(scenarios)) {
 <script>
   const scenario = ${JSON.stringify(sc)};
   window.acquireVsCodeApi = () => ({
+    getState() { return undefined; },
+    setState() {},
     postMessage(msg) {
       if (msg.type === 'ready') {
         setTimeout(() => {
           window.postMessage(scenario.init, '*');
           for (const m of scenario.after) setTimeout(() => window.postMessage(m, '*'), 20);
           (scenario.click || []).forEach((sel, i) => setTimeout(() => document.querySelector(sel)?.click(), 60 + i * 40));
+          if (scenario.type) setTimeout(() => {
+            const ta = document.querySelector('.composer-input');
+            ta.focus();
+            ta.value = scenario.type;
+            ta.setSelectionRange(ta.value.length, ta.value.length);
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+          }, 80);
         }, 0);
       }
     },

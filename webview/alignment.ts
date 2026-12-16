@@ -22,8 +22,6 @@ const SVG = 'http://www.w3.org/2000/svg';
 /** Categorical slots for positions; past eight, positions share a neutral gray rather than a made-up hue. */
 const GROUP_SLOTS = 8;
 
-let selected: string | undefined;
-let lastKey = '';
 let tip: HTMLElement | undefined;
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, ...children: (SVGElement | string)[]): SVGElementTagNameMap[K] {
@@ -136,93 +134,6 @@ export interface AlignContext {
   session: SessionState | undefined;
   participantById(id: string): Participant | undefined;
 }
-
-/** Renders into root; skips the work when nothing it shows has changed. */
-export function renderAlignment(root: HTMLElement, ctx: AlignContext, deps: AlignDeps, force = false): void {
-  const { meeting: m, session: s } = ctx;
-  const snaps = m.alignment ?? [];
-  const width = root.clientWidth;
-  const key = [
-    snaps.map((x) => `${x.stage}:${x.ts}:${x.error ? 1 : 0}`).join(','),
-    (s?.analyzing ?? []).join(','),
-    m.status,
-    m.round,
-    s?.running ? 1 : 0,
-    m.settings.chairId,
-    m.participants.map((p) => p.name + p.color).join(','),
-    width,
-    selected,
-  ].join('|');
-  if (!force && key === lastKey) return;
-  lastKey = key;
-  hideTip();
-
-  const { h } = deps;
-  const ok = snaps.filter((x) => !x.error);
-  if (!selected || !snaps.some((x) => x.stage === selected)) selected = ok.at(-1)?.stage ?? snaps.at(-1)?.stage;
-
-  const analyst = ctx.participantById(m.settings.chairId) ?? m.participants.find((p) => p.kind === 'ai');
-  const missing = missingStages(m, s);
-  const busy = s?.analyzing ?? [];
-
-  const status = busy.length
-    ? h('span', { class: 'align-busy' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), `Mapping ${busy.map(stageLong).join(' and ')}…`)
-    : null;
-  const mapButton = missing.length
-    ? deps.button(missing.length === 1 ? `Map ${stageLong(missing[0])}` : `Map ${missing.length} stages`, 'refresh', () => deps.post({ type: 'analyze' }), {
-        small: true,
-        title: `Ask ${analyst?.name ?? 'the chair'}'s model to map the stages that have no chart yet. One short call per stage.`,
-      })
-    : null;
-
-  const head = h(
-    'div',
-    { class: 'align-head' },
-    h(
-      'div',
-      { class: 'grow' },
-      h('h2', null, 'Alignment'),
-      h(
-        'p',
-        { class: 'muted' },
-        `Where each member stands and how far their positions overlap, after every round and after the conclusion. Mapped by ${analyst?.name ?? 'the chair'}'s model${m.settings.trackAlignment ? '' : ' when you ask'}.`,
-      ),
-    ),
-    h('div', { class: 'align-actions' }, status, mapButton),
-  );
-
-  if (!snaps.length) {
-    root.replaceChildren(
-      h(
-        'div',
-        { class: 'align-inner' },
-        head,
-        h(
-          'div',
-          { class: 'viz-card empty' },
-          busy.length
-            ? 'The first map is on its way.'
-            : missing.length
-              ? 'Nothing is mapped yet. Map the rounds held so far to see who agrees with whom.'
-              : 'The first map appears when the first round ends.',
-        ),
-      ),
-    );
-    return;
-  }
-
-  const order = groupOrder(ok);
-  const inner = h('div', { class: 'align-inner' }, head);
-  const plotWidth = Math.max(240, Math.min(880, width) - 40 - 34);
-  if (ok.some((x) => x.consensus !== undefined)) inner.append(consensusCard(ok, plotWidth, deps));
-  inner.append(positionsCard(snaps, order, ctx, deps));
-  inner.append(stageRow(snaps, deps, () => renderAlignment(root, ctx, deps, true)));
-  const current = snaps.find((x) => x.stage === selected);
-  if (current) inner.append(...stageDetail(current, order, ctx, deps));
-  root.replaceChildren(inner);
-}
-
-// ---------------------------------------------------------------- consensus trend
 
 function consensusCard(ok: AlignmentSnapshot[], width: number, deps: AlignDeps): HTMLElement {
   const { h } = deps;
@@ -375,31 +286,6 @@ function positionsCard(snaps: AlignmentSnapshot[], order: Map<string, { index: n
 
 // ---------------------------------------------------------------- stage selector
 
-function stageRow(snaps: AlignmentSnapshot[], deps: AlignDeps, rerender: () => void): HTMLElement {
-  const { h } = deps;
-  return h(
-    'div',
-    { class: 'stage-row', role: 'tablist', 'aria-label': 'Stage' },
-    h('span', { class: 'muted' }, 'Show'),
-    ...snaps.map((s) =>
-      h(
-        'button',
-        {
-          class: `stage-btn${s.stage === selected ? ' on' : ''}${s.error ? ' failed' : ''}`,
-          role: 'tab',
-          'aria-selected': s.stage === selected ? 'true' : 'false',
-          onclick: () => {
-            selected = s.stage;
-            rerender();
-          },
-        },
-        stageName(s),
-        h('span', { class: 'stage-val' }, s.error ? 'failed' : s.consensus !== undefined ? String(s.consensus) : '—'),
-      ),
-    ),
-  );
-}
-
 // ---------------------------------------------------------------- one stage in detail
 
 function stageDetail(s: AlignmentSnapshot, order: Map<string, { index: number; label: string }>, ctx: AlignContext, deps: AlignDeps): HTMLElement[] {
@@ -533,4 +419,130 @@ function stageDetail(s: AlignmentSnapshot, order: Map<string, { index: number; l
     );
   }
   return out;
+}
+
+// ---------------------------------------------------------------- inline, in the chat
+
+/**
+ * One stage's map as a card in the chat: consensus, who holds which position,
+ * the summary, and (folded) who agrees with whom. The final card also carries
+ * agreement with the decision and how the meeting evolved.
+ */
+export function stageCard(stage: string, ctx: AlignContext, deps: AlignDeps, width: number): HTMLElement | null {
+  const { h } = deps;
+  const m = ctx.meeting;
+  const snaps = m.alignment ?? [];
+  const s = snaps.find((x) => x.stage === stage);
+  const busy = (ctx.session?.analyzing ?? []).includes(stage);
+  const round = stage === 'final' ? m.round : Number(stage.slice(1));
+  const title = stage === 'final' ? 'Final alignment' : `Alignment after round ${round}`;
+  const head = (...extra: (Node | null)[]) =>
+    h('div', { class: 'ac-head' }, h('span', { class: 'ac-icon' }), h('span', { class: 'ac-title' }, title), ...extra);
+
+  if (!s || busy) {
+    if (!busy) return null;
+    return h(
+      'section',
+      { class: 'align-card busy' },
+      head(h('span', { class: 'align-busy' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Mapping where everyone stands…')),
+    );
+  }
+  if (s.error) {
+    return h(
+      'section',
+      { class: 'align-card failed' },
+      head(deps.button('Try again', 'refresh', () => deps.post({ type: 'analyze', stage }), { small: true })),
+      h('p', { class: 'muted small' }, `Couldn't map ${stageLong(stage)}: ${s.error}`),
+    );
+  }
+
+  const ok = snaps.filter((x) => !x.error);
+  const order = groupOrder(ok);
+  const prev = ok.filter((x) => x.ts < s.ts && x.stage !== s.stage).at(-1);
+  const delta = prev?.consensus !== undefined && s.consensus !== undefined ? s.consensus - prev.consensus : undefined;
+  const moved = (id: string, group: string | null) => {
+    const before = prev?.positions.find((x) => x.participantId === id)?.group;
+    return !!prev && before !== undefined && before !== group;
+  };
+
+  const consensus =
+    s.consensus !== undefined
+      ? h(
+          'span',
+          { class: 'ac-consensus', title: 'Consensus: the mean agreement between every pair of members, 0–100' },
+          h('span', { class: 'ac-meter' }, h('span', { style: { width: `${Math.max(2, s.consensus)}%` } })),
+          h('strong', null, String(s.consensus)),
+          delta ? h('span', { class: `ac-delta ${delta > 0 ? 'up' : 'down'}` }, `${delta > 0 ? '+' : ''}${delta}`) : null,
+        )
+      : null;
+
+  const groups = h(
+    'div',
+    { class: 'ac-groups' },
+    ...s.groups.map((g) => {
+      const members = s.positions.filter((x) => x.group === g.key);
+      return h(
+        'div',
+        { class: 'ac-group', style: { '--g': groupColor(order, g.key) } },
+        h('span', { class: 'ac-label' }, g.label),
+        h(
+          'span',
+          { class: 'ac-members' },
+          ...members.map((x) => {
+            const p = ctx.participantById(x.participantId);
+            const el = h(
+              'span',
+              { class: `ac-member${moved(x.participantId, x.group) ? ' moved' : ''}`, tabindex: 0 },
+              deps.avatar(p),
+              h('span', null, p?.name ?? '?'),
+              x.confidence !== undefined ? h('span', { class: 'muted' }, `${x.confidence}%`) : null,
+            );
+            bindTip(el, () => [
+              p?.name ?? '?',
+              `${g.label}${moved(x.participantId, x.group) ? ' · changed position' : ''}`,
+              x.stance || undefined,
+            ]);
+            return el;
+          }),
+        ),
+      );
+    }),
+  );
+
+  const detail = h('details', { class: 'ac-more' }, h('summary', null, 'Who agrees with whom'), ...stageDetail(s, order, ctx, deps).filter((el) => !el.querySelector('.meters')));
+  const card = h('section', { class: `align-card${stage === 'final' ? ' final' : ''}` }, head(consensus), s.summary ? h('p', { class: 'ac-summary' }, s.summary) : null, groups);
+
+  if (s.decision?.length) {
+    card.append(
+      h(
+        'div',
+        { class: 'meters' },
+        h('div', { class: 'mini-label' }, 'Agreement with the decision'),
+        ...s.decision.map((d) => {
+          const p = ctx.participantById(d.participantId);
+          return h(
+            'div',
+            { class: 'meter' },
+            h('span', { class: 'meter-name' }, deps.avatar(p), h('span', null, p?.name ?? '?')),
+            h('span', { class: 'meter-track' }, h('span', { class: 'meter-fill', style: { width: `${Math.max(d.score, 1)}%` } })),
+            h('span', { class: 'meter-value' }, String(d.score)),
+          );
+        }),
+      ),
+    );
+  }
+  card.append(detail);
+  if (stage === 'final' && ok.length > 1) {
+    const plotWidth = Math.max(220, Math.min(880, width) - 60);
+    const evolved = h('details', { class: 'ac-more', open: true }, h('summary', null, 'How the meeting evolved'));
+    if (ok.some((x) => x.consensus !== undefined)) evolved.append(consensusCard(ok, plotWidth, deps));
+    evolved.append(positionsCard(snaps, order, ctx, deps));
+    card.append(evolved);
+  }
+  return card;
+}
+
+/** Stages that were spoken in but have no map, for a "Map them" prompt. */
+export function unmappedStages(m: Meeting, s: SessionState | undefined): string[] {
+  return missingStages(m, s);
 }
