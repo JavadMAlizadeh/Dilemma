@@ -1,0 +1,13 @@
+.vscode/**
+node_modules/**
+src/**
+webview/**
+scripts/**
+out/**
+dist-vsix/**
+media/icon.svg
+**/*.map
+**/*.ts
+esbuild.mjs
+tsconfig.json
+.gitignore

@@ -1,0 +1,290 @@
+{
+  "name": "dilemma",
+  "displayName": "Dilemma",
+  "description": "Round-table meetings with Claude Code, Codex and Antigravity models. Give each invitee a character, argue your dilemma out critically, and leave with a conclusion.",
+  "version": "0.1.0",
+  "publisher": "dilemma",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Other"
+  ],
+  "keywords": [
+    "claude",
+    "codex",
+    "antigravity",
+    "gemini",
+    "meeting",
+    "debate",
+    "multi-agent",
+    "decision"
+  ],
+  "icon": "media/icon.png",
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dilemma",
+          "title": "Dilemma",
+          "icon": "media/dilemma.svg"
+        }
+      ]
+    },
+    "views": {
+      "dilemma": [
+        {
+          "id": "dilemma.meetings",
+          "name": "Meetings",
+          "icon": "media/dilemma.svg",
+          "contextualTitle": "Dilemma"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "dilemma.meetings",
+        "contents": "Seat Claude, Codex and Gemini around one table, give each a character, and argue your dilemma through to a conclusion. You're one of the invitees.\n[New Meeting](command:dilemma.newMeeting)\n[Check Providers](command:dilemma.checkProviders)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "dilemma.newMeeting",
+        "title": "New Meeting",
+        "category": "Dilemma",
+        "icon": "$(add)"
+      },
+      {
+        "command": "dilemma.discussSelection",
+        "title": "Discuss Selection in a Meeting",
+        "category": "Dilemma"
+      },
+      {
+        "command": "dilemma.openMeeting",
+        "title": "Open Meeting",
+        "category": "Dilemma"
+      },
+      {
+        "command": "dilemma.renameMeeting",
+        "title": "Rename Meeting",
+        "category": "Dilemma",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "dilemma.duplicateMeeting",
+        "title": "Duplicate Meeting Setup",
+        "category": "Dilemma",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "dilemma.exportMinutes",
+        "title": "Export Minutes",
+        "category": "Dilemma",
+        "icon": "$(export)"
+      },
+      {
+        "command": "dilemma.deleteMeeting",
+        "title": "Delete Meeting",
+        "category": "Dilemma",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "dilemma.checkProviders",
+        "title": "Check Providers",
+        "category": "Dilemma",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "dilemma.showLog",
+        "title": "Show Log",
+        "category": "Dilemma",
+        "icon": "$(output)"
+      },
+      {
+        "command": "dilemma.refresh",
+        "title": "Refresh",
+        "category": "Dilemma",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "dilemma.newMeeting",
+          "when": "view == dilemma.meetings",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dilemma.checkProviders",
+          "when": "view == dilemma.meetings",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dilemma.refresh",
+          "when": "view == dilemma.meetings",
+          "group": "navigation@3"
+        },
+        {
+          "command": "dilemma.showLog",
+          "when": "view == dilemma.meetings",
+          "group": "more@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "dilemma.exportMinutes",
+          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
+          "group": "inline@1"
+        },
+        {
+          "command": "dilemma.renameMeeting",
+          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "dilemma.duplicateMeeting",
+          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
+          "group": "1_edit@2"
+        },
+        {
+          "command": "dilemma.exportMinutes",
+          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
+          "group": "2_export@1"
+        },
+        {
+          "command": "dilemma.deleteMeeting",
+          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
+          "group": "3_danger@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "dilemma.discussSelection",
+          "when": "editorHasSelection",
+          "group": "z_dilemma@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "dilemma.discussSelection",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "dilemma.refresh",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Dilemma",
+      "properties": {
+        "dilemma.yourName": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Your name in meetings. Leave empty to use your account name."
+        },
+        "dilemma.defaultRounds": {
+          "type": "number",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 12,
+          "description": "Number of discussion rounds for new meetings."
+        },
+        "dilemma.turnTimeoutSeconds": {
+          "type": "number",
+          "default": 600,
+          "minimum": 30,
+          "description": "How long one invitee may take to answer before the turn is cancelled."
+        },
+        "dilemma.maxTranscriptChars": {
+          "type": "number",
+          "default": 60000,
+          "minimum": 4000,
+          "description": "Longest transcript (in characters) sent to an invitee each turn. Older remarks are left out first."
+        },
+        "dilemma.claude.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to the `claude` CLI. Leave empty to use the binary bundled with the Claude Code extension."
+        },
+        "dilemma.codex.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to the `codex` CLI. Leave empty to use the binary bundled with the Codex extension."
+        },
+        "dilemma.antigravity.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to the Antigravity `agy` CLI. Leave empty to use `~/.gemini/bin/agy`, which the Antigravity extension installs."
+        },
+        "dilemma.claude.useLogin": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Run Claude turns on your Claude Code login (e.g. your claude.ai subscription), ignoring `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from your environment. Turn off to let the CLI use those variables instead."
+        },
+        "dilemma.claude.extraModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra Claude model ids or aliases to offer in the model picker."
+        },
+        "dilemma.codex.extraModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra Codex model ids to offer in the model picker."
+        },
+        "dilemma.antigravity.extraModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra Antigravity model ids to offer in the model picker."
+        },
+        "dilemma.codex.isolateUserConfig": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Run Codex turns with `--ignore-user-config` and `--ignore-rules`, so your Codex plugins, MCP servers, notify hooks and execpolicy `.rules` files don't apply to meeting turns. Your Codex login and default model are still used."
+        },
+        "dilemma.antigravity.cleanUpConversations": {
+          "type": "boolean",
+          "default": true,
+          "description": "Delete the Antigravity conversation each meeting turn creates, so meetings don't fill your Antigravity history."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc -p . && tsc -p webview",
+    "vscode:prepublish": "node esbuild.mjs --production",
+    "package": "npm run typecheck && vsce package --no-dependencies --skip-license --allow-missing-repository --out dist-vsix/",
+    "test": "node esbuild.mjs && node out/engine-test.js",
+    "smoke": "node esbuild.mjs && node out/smoke.js",
+    "preview": "node esbuild.mjs && node scripts/harness.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/vscode": "~1.95.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "marked": "^18.4.2",
+    "typescript": "^7.0.2"
+  }
+}
