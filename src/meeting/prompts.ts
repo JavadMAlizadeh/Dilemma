@@ -40,8 +40,15 @@ function describeRoom(m: Meeting, speaker: Participant): string {
 }
 
 /** Instructions that make one AI invitee behave like a critical meeting participant. */
-export function systemPrompt(m: Meeting, speaker: Participant, kind: TurnKind): string {
-  if (kind === 'conclusion') return chairSystemPrompt(m, speaker);
+/** What an invitee may read, as a line of instructions. */
+function fileRule(folders: string[]): string {
+  if (!folders.length) return '- Do not use tools, run commands or read files. Just speak.';
+  const list = folders.map((f) => `"${f}"`).join(', ');
+  return `- You may open and search files in ${folders.length === 1 ? 'this folder' : 'these folders'} to ground your arguments in facts: ${list}. Keep the reading brief, and never modify files or run commands that change anything.`;
+}
+
+export function systemPrompt(m: Meeting, speaker: Participant, kind: TurnKind, folders: string[] = []): string {
+  if (kind === 'conclusion') return chairSystemPrompt(m, speaker, folders);
   const host = humanOf(m)?.name ?? 'the host';
   const words = kind === 'closing' ? CLOSING_WORDS : LENGTH_WORDS[m.settings.responseLength];
   return [
@@ -63,13 +70,11 @@ export function systemPrompt(m: Meeting, speaker: Participant, kind: TurnKind): 
     '- Steer toward a decision: say what you would do, and what would change your mind.',
     `- Keep it short: at most ${words} words of plain conversational prose, with a few bullets only when they really help. No headings, greetings, sign-offs or compliments such as "great point".`,
     '- Do not mention being an AI or a language model, and do not break character.',
-    m.settings.workspaceAccess
-      ? '- You may read files in the workspace to ground your arguments in facts. Keep the reading brief, and never modify files or run commands that change anything.'
-      : '- Do not use tools, run commands or read files. Just speak.',
+    fileRule(folders),
   ].join('\n');
 }
 
-function chairSystemPrompt(m: Meeting, chair: Participant): string {
+function chairSystemPrompt(m: Meeting, chair: Participant, folders: string[]): string {
   return [
     `You are ${chair.name}${chair.role ? `, ${chair.role}` : ''}. The discussion in the meeting "${displayTitle(m)}" is over, and you have been asked to chair the wrap-up and write the official conclusion.`,
     '',
@@ -79,7 +84,7 @@ function chairSystemPrompt(m: Meeting, chair: Participant): string {
     '- Where the group did not agree, say so plainly instead of inventing consensus.',
     '- If the discussion supports a clear recommendation, make it decisively and explain why it beats the alternatives.',
     '- Do not mention being an AI or a language model.',
-    m.settings.workspaceAccess ? '' : '- Do not use tools, run commands or read files.',
+    folders.length ? '' : '- Do not use tools, run commands or read files.',
   ]
     .filter((l) => l !== '')
     .join('\n');

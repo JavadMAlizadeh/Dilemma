@@ -54,6 +54,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Called for every non-empty stdout line. When absent, stdout is collected into the result. */
   onLine?: (line: string) => void;
+  /** Called with stdout as it arrives (stdout is still collected unless onLine is set). */
+  onData?: (chunk: string) => void;
 }
 
 export interface RunResult {
@@ -138,6 +140,13 @@ export function runProcess(o: RunOptions): Promise<RunResult> {
 
     child.stdout!.setEncoding('utf8');
     child.stdout!.on('data', (chunk: string) => {
+      if (o.onData) {
+        try {
+          o.onData(chunk);
+        } catch {
+          /* a bad chunk must not kill the turn */
+        }
+      }
       if (!o.onLine) {
         if (stdout.length < MAX_CAPTURE) stdout += chunk;
         return;

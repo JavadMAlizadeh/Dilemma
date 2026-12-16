@@ -2,7 +2,7 @@
   "name": "dilemma",
   "displayName": "Dilemma",
   "description": "Round-table meetings with Claude Code, Codex and Antigravity models. Give each invitee a character, argue your dilemma out critically, and leave with a conclusion.",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "publisher": "dilemma",
   "license": "UNLICENSED",
   "private": true,
@@ -40,25 +40,26 @@
     "views": {
       "dilemma": [
         {
+          "type": "webview",
           "id": "dilemma.meetings",
-          "name": "Meetings",
+          "name": "Dilemma",
           "icon": "media/dilemma.svg",
           "contextualTitle": "Dilemma"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "dilemma.meetings",
-        "contents": "Seat Claude, Codex and Gemini around one table, give each a character, and argue your dilemma through to a conclusion. You're one of the invitees.\n[New Meeting](command:dilemma.newMeeting)\n[Check Providers](command:dilemma.checkProviders)"
-      }
-    ],
     "commands": [
       {
         "command": "dilemma.newMeeting",
         "title": "New Meeting",
         "category": "Dilemma",
         "icon": "$(add)"
+      },
+      {
+        "command": "dilemma.history",
+        "title": "Meeting History",
+        "category": "Dilemma",
+        "icon": "$(history)"
       },
       {
         "command": "dilemma.discussSelection",
@@ -95,6 +96,32 @@
         "icon": "$(trash)"
       },
       {
+        "command": "dilemma.addProvider",
+        "title": "Add Provider…",
+        "category": "Dilemma",
+        "icon": "$(add)"
+      },
+      {
+        "command": "dilemma.removeProvider",
+        "title": "Remove Provider…",
+        "category": "Dilemma"
+      },
+      {
+        "command": "dilemma.manageProvider",
+        "title": "Manage Provider (Sign In or Out)…",
+        "category": "Dilemma"
+      },
+      {
+        "command": "dilemma.signIn",
+        "title": "Sign In to Provider",
+        "category": "Dilemma"
+      },
+      {
+        "command": "dilemma.signOut",
+        "title": "Sign Out of Provider",
+        "category": "Dilemma"
+      },
+      {
         "command": "dilemma.checkProviders",
         "title": "Check Providers",
         "category": "Dilemma",
@@ -105,12 +132,6 @@
         "title": "Show Log",
         "category": "Dilemma",
         "icon": "$(output)"
-      },
-      {
-        "command": "dilemma.refresh",
-        "title": "Refresh",
-        "category": "Dilemma",
-        "icon": "$(refresh)"
       }
     ],
     "menus": {
@@ -121,46 +142,24 @@
           "group": "navigation@1"
         },
         {
-          "command": "dilemma.checkProviders",
+          "command": "dilemma.history",
           "when": "view == dilemma.meetings",
           "group": "navigation@2"
         },
         {
-          "command": "dilemma.refresh",
+          "command": "dilemma.addProvider",
           "when": "view == dilemma.meetings",
-          "group": "navigation@3"
+          "group": "more@0"
+        },
+        {
+          "command": "dilemma.checkProviders",
+          "when": "view == dilemma.meetings",
+          "group": "more@1"
         },
         {
           "command": "dilemma.showLog",
           "when": "view == dilemma.meetings",
-          "group": "more@1"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "dilemma.exportMinutes",
-          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
-          "group": "inline@1"
-        },
-        {
-          "command": "dilemma.renameMeeting",
-          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
-          "group": "1_edit@1"
-        },
-        {
-          "command": "dilemma.duplicateMeeting",
-          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
-          "group": "1_edit@2"
-        },
-        {
-          "command": "dilemma.exportMinutes",
-          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
-          "group": "2_export@1"
-        },
-        {
-          "command": "dilemma.deleteMeeting",
-          "when": "view == dilemma.meetings && viewItem =~ /^meeting/",
-          "group": "3_danger@1"
+          "group": "more@2"
         }
       ],
       "editor/context": [
@@ -176,7 +175,11 @@
           "when": "editorHasSelection"
         },
         {
-          "command": "dilemma.refresh",
+          "command": "dilemma.signIn",
+          "when": "false"
+        },
+        {
+          "command": "dilemma.signOut",
           "when": "false"
         }
       ]
@@ -265,6 +268,69 @@
           "type": "boolean",
           "default": true,
           "description": "Delete the Antigravity conversation each meeting turn creates, so meetings don't fill your Antigravity history."
+        },
+        "dilemma.customProviders": {
+          "type": "array",
+          "default": [],
+          "markdownDescription": "Providers you added with **Dilemma: Add Provider…** (or the + in the provider bar). `kind` is `vscode` for chat models VS Code offers (GitHub Copilot and other extensions; set `vendor`, e.g. `copilot`) or `command` for a command-line tool (set `command`; `{model}` becomes the invitee's model and `{prompt}` the prompt, which otherwise goes to stdin; `models` lists the model ids to offer).",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Unique id, e.g. vscode:copilot or cli:ollama."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "vscode",
+                  "command"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "description": "Name shown in Dilemma."
+              },
+              "vendor": {
+                "type": "string",
+                "description": "kind vscode: the language model vendor, e.g. copilot."
+              },
+              "command": {
+                "type": "string",
+                "description": "kind command: the command line, e.g. ollama run {model}."
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "kind command: model ids to offer."
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "description": "Color of the provider's dot."
+              }
+            }
+          }
+        },
+        "dilemma.hiddenProviders": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex",
+              "antigravity"
+            ]
+          },
+          "description": "Built-in providers you removed from Dilemma. Add Provider… brings them back."
         }
       }
     }

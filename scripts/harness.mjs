@@ -30,19 +30,29 @@ const theme = {
 
 const providers = [
   {
-    id: 'claude', label: 'Claude Code', vendor: 'Anthropic', available: true, version: '2.1.347',
-    models: [{ id: '', label: 'Default (opus)' }, { id: 'fable', label: 'Fable (latest)' }, { id: 'opus', label: 'Opus (latest)' }, { id: 'sonnet', label: 'Sonnet (latest)' }, { id: 'haiku', label: 'Haiku (latest)' }],
+    id: 'claude', label: 'Claude Code', vendor: 'Anthropic', brand: 'Claude', color: '#D97757', kind: 'builtin', fileAccess: true, signedIn: true, account: 'Claude Pro', canSignIn: true, available: true, version: '2.1.347',
+    models: [{ id: 'fable', label: 'Fable 5.2', name: 'Fable 5.2' }, { id: 'opus', label: 'Opus 5.5', name: 'Opus 5.5' }, { id: 'sonnet', label: 'Sonnet 5.5', name: 'Sonnet 5.5' }, { id: 'haiku', label: 'Haiku 5.5', name: 'Haiku 5.5' }], defaultModel: 'opus',
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'], suggestedModel: 'opus', suggestedEffort: '',
   },
   {
-    id: 'codex', label: 'Codex', vendor: 'OpenAI', available: true, version: '0.178.0-alpha.5',
-    models: [{ id: '', label: 'Default (gpt-6.3-astra)' }, { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }, { id: 'gpt-6-luna', label: 'GPT-6-Luna', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }],
+    id: 'codex', label: 'Codex', vendor: 'OpenAI', brand: 'Codex', color: '#10A37F', kind: 'builtin', fileAccess: true, available: true, version: '0.178.0-alpha.5',
+    defaultModel: 'gpt-6.3-astra', models: [{ id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }, { id: 'gpt-6-luna', label: 'GPT-6-Luna', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }],
     efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], suggestedModel: 'gpt-6.3-astra', suggestedEffort: 'medium',
   },
   {
-    id: 'antigravity', label: 'Antigravity', vendor: 'Google', available: true, version: '1.5.31',
+    id: 'antigravity', label: 'Antigravity', vendor: 'Google', brand: 'Antigravity', color: '#4285F4', kind: 'builtin', fileAccess: true, available: true, version: '1.5.31',
     models: [{ id: '', label: 'Default' }, { id: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' }, { id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' }],
     efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], suggestedModel: 'gemini-4-hydrogen-high', suggestedEffort: '',
+  },
+  {
+    id: 'vscode:copilot', label: 'GitHub Copilot', vendor: 'VS Code language models', brand: 'Copilot', color: '#2BB3C0', kind: 'vscode', fileAccess: true, available: true, version: '9 models',
+    models: [{ id: 'gpt-6.2', label: 'GPT-6.2', name: 'GPT-6.2' }, { id: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5', name: 'Claude Sonnet 5.5' }, { id: 'gemini-4-pro', label: 'Gemini 4 Pro', name: 'Gemini 4 Pro' }],
+    efforts: [], suggestedModel: 'gpt-6.2', suggestedEffort: '',
+  },
+  {
+    id: 'cli:ollama', label: 'Ollama', vendor: 'Command line', brand: 'Ollama', color: '#E5A00D', kind: 'command', fileAccess: false, available: false, error: 'ollama was not found.',
+    models: [{ id: '', label: 'Default' }, { id: 'llama3.2', label: 'llama3.2' }],
+    efforts: [], suggestedModel: 'llama3.2', suggestedEffort: '',
   },
 ];
 
@@ -59,14 +69,23 @@ const participants = [
   { id: 'p-nova', kind: 'ai', name: 'Nova', role: 'Visionary Strategist', persona: presets[2].persona, provider: 'antigravity', model: 'gemini-4-hydrogen-high', effort: '', color: '#4285F4' },
 ];
 
+const setupParticipants = [
+  { id: 'you', kind: 'human', name: 'Javad', role: 'Host', persona: '', color: '#A371F7' },
+  { id: 'p-1', kind: 'ai', name: 'Claude - Opus 5.5', role: 'The Skeptic', persona: presets[0].persona, provider: 'claude', model: 'opus', effort: '', color: '#D97757' },
+  { id: 'p-2', kind: 'ai', name: 'Claude - Fable 5.2', role: 'Pragmatic Engineer', persona: presets[1].persona, provider: 'claude', model: 'fable', effort: 'high', color: '#E5A00D' },
+  { id: 'p-3', kind: 'ai', name: 'Codex - GPT-6.3-Astra', role: 'Visionary Strategist', persona: presets[2].persona, provider: 'codex', model: 'gpt-6.3-astra', effort: 'medium', color: '#10A37F' },
+  { id: 'p-4', kind: 'ai', name: 'Copilot - Claude Sonnet 5.5', role: 'The Skeptic', persona: presets[0].persona, provider: 'vscode:copilot', model: 'claude-sonnet-5.5', effort: '', color: '#2BB3C0' },
+];
+
 const base = {
   id: 'm1',
   title: 'Rust or TypeScript for the MVP backend?',
   agenda: 'Should our 3-person startup write the backend of its MVP in **Rust** or in **TypeScript**?',
   context: 'Two of us know TypeScript well; one knows some Rust. The MVP must ship in 8 weeks.',
   attachments: [{ name: 'docs/architecture.md', path: '/x/docs/architecture.md', content: '...' }],
+  folders: [],
   participants,
-  settings: { rounds: 3, responseLength: 'standard', turnOrder: 'fixed', pauseAfterRound: true, closingStatements: true, chairId: 'p-ada', workspaceAccess: false },
+  settings: { rounds: 3, responseLength: 'standard', turnOrder: 'fixed', pauseAfterRound: true, closingStatements: true, chairId: 'p-ada', workspaceAccess: false, trackAlignment: true },
   messages: [],
   status: 'draft',
   round: 0,
@@ -114,11 +133,45 @@ Ship the MVP backend in **TypeScript**, and keep one well-defined module ready t
 | Nova | Rust for the hot path | 60% |
 | Javad | — | — |`;
 
+// Alignment snapshots as the chair's model would map them.
+const pos = (participantId, group, stance, confidence) => ({ participantId, group, stance, confidence });
+const pair = (a, b, score) => ({ a, b, score });
+const G = { ts: { key: 'G1', label: 'TypeScript now' }, rust: { key: 'G2', label: 'Rust now' }, hybrid: { key: 'G3', label: 'TypeScript, Rust hot path later' } };
+const alignment = [
+  {
+    stage: 'r1', round: 1, ts: 1, analystId: 'p-ada', groups: [G.ts, G.rust],
+    positions: [pos('p-ada', 'G1', 'TypeScript unless a hard latency target appears', 65), pos('p-max', 'G1', 'TypeScript; Rust adds 2–4 weeks', 75), pos('p-nova', 'G2', 'Rust now to avoid a year-two rewrite', 80)],
+    agreement: [pair('p-ada', 'p-max', 82), pair('p-ada', 'p-nova', 18), pair('p-max', 'p-nova', 22)], consensus: 41,
+    summary: 'Ada and Max favour TypeScript for the deadline; Nova wants Rust for scale.',
+  },
+  {
+    stage: 'r2', round: 2, ts: 2, analystId: 'p-ada', groups: [G.ts, G.hybrid],
+    positions: [pos('p-ada', 'G1', 'TypeScript; the hot path is still unnamed', 70), pos('p-max', 'G1', 'TypeScript; pricing engine is the only candidate', 78), pos('p-nova', 'G3', 'TypeScript, with the hot path isolated for Rust', 60), pos('you', 'G1', 'No latency target yet; 14 months of runway', undefined)],
+    agreement: [pair('p-ada', 'p-max', 85), pair('p-ada', 'p-nova', 52), pair('p-max', 'p-nova', 61), pair('you', 'p-ada', 74), pair('you', 'p-max', 70), pair('you', 'p-nova', 48)], consensus: 65,
+    summary: 'Nova moved toward a hybrid once runway was known; all agree to start in TypeScript.',
+  },
+  {
+    stage: 'r3', round: 3, ts: 3, analystId: 'p-ada', groups: [G.ts, G.hybrid],
+    positions: [pos('p-ada', 'G1', 'TypeScript; revisit after a load test', 75), pos('p-max', 'G3', 'TypeScript now, move pricing to Rust if it misses targets', 80), pos('p-nova', 'G3', 'Isolate pricing behind an interface for a later Rust port', 62), pos('you', 'G1', 'Ship in 8 weeks', undefined)],
+    agreement: [pair('p-ada', 'p-max', 80), pair('p-ada', 'p-nova', 63), pair('p-max', 'p-nova', 84), pair('you', 'p-ada', 80), pair('you', 'p-max', 72), pair('you', 'p-nova', 55)], consensus: 72,
+    summary: 'Max and Nova converge on a hybrid; Ada and Javad want plain TypeScript first.',
+  },
+  {
+    stage: 'final', round: 3, ts: 4, analystId: 'p-ada', groups: [G.ts, G.hybrid],
+    positions: [pos('p-ada', 'G3', 'TypeScript, one module ready for Rust', 75), pos('p-max', 'G3', 'TypeScript; Rust only after a failed load test', 80), pos('p-nova', 'G2', 'Rust for the hot path now', 60)],
+    agreement: [pair('p-ada', 'p-max', 90), pair('p-ada', 'p-nova', 45), pair('p-max', 'p-nova', 50)], consensus: 62,
+    decision: [{ participantId: 'p-ada', score: 95 }, { participantId: 'p-max', score: 90 }, { participantId: 'p-nova', score: 35 }],
+    summary: 'Ada and Max back the decision; Nova dissents on timing and keeps Rust for the hot path.',
+  },
+];
+alignment[3].groups = [G.hybrid, G.rust];
+
 const meetingDone = {
   ...base,
   status: 'concluded',
   round: 3,
   conclusion: conclusionText,
+  alignment,
   messages: [
     ...transcript,
     msg('system', 'system', 'Closing statements'),
@@ -128,11 +181,26 @@ const meetingDone = {
   ],
 };
 
-const idleState = { phase: 'setup', running: false, queue: [], awaitingUser: false, pauseRequested: false, pendingUser: [], plannedRoundsDone: false };
+const idleState = { phase: 'setup', running: false, queue: [], awaitingUser: false, pauseRequested: false, pendingUser: [], plannedRoundsDone: false, analyzing: [] };
 
 const scenarios = {
   setup: {
-    init: { type: 'init', meeting: base, providers, presets, state: idleState, hasWorkspace: true },
+    init: {
+      type: 'init',
+      meeting: { ...base, participants: setupParticipants, folders: ['/Users/me/code/billing-service', '/Users/me/notes/pricing'] },
+      providers, presets, state: idleState, hasWorkspace: true,
+    },
+    after: [],
+  },
+  'setup-empty': {
+    init: {
+      type: 'init',
+      // Codex signed out
+      _: 0,
+      meeting: { ...base, title: '', agenda: '', context: '', attachments: [], participants: [participants[0]], settings: { ...base.settings, chairId: '' } },
+      providers: providers.map((p) => (p.id === 'codex' ? { ...p, available: false, signedIn: false, canSignIn: true, error: "You're signed out of Codex." } : p)),
+      presets, state: idleState, hasWorkspace: true,
+    },
     after: [],
   },
   room: {
@@ -156,6 +224,16 @@ const scenarios = {
     init: { type: 'init', meeting: meetingDone, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'concluded' } },
     after: [],
   },
+  align: {
+    init: { type: 'init', meeting: meetingDone, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'concluded' } },
+    after: [],
+    click: ['.view-tab:nth-child(2)'],
+  },
+  'align-round': {
+    init: { type: 'init', meeting: { ...meetingDone, alignment: [...alignment.slice(0, 2), { stage: 'r3', round: 3, ts: 5, analystId: 'p-ada', error: 'Claude Code took longer than 600 s and was stopped.', groups: [], positions: [], agreement: [], summary: '' }] }, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'discussion', running: true, analyzing: ['r3'] } },
+    after: [],
+    click: ['.view-tab:nth-child(2)', '.stage-btn:nth-of-type(2)'],
+  },
 };
 
 mkdirSync('out', { recursive: true });
@@ -164,7 +242,7 @@ for (const [name, sc] of Object.entries(scenarios)) {
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
 <link rel="stylesheet" href="../dist/webview.css">
 <style>html { ${vars} }</style></head>
-<body><div id="app"><div class="loading">Preparing the room…</div></div>
+<body class="vscode-dark"><div id="app"><div class="loading">Preparing the room…</div></div>
 <script>
   const scenario = ${JSON.stringify(sc)};
   window.acquireVsCodeApi = () => ({
@@ -173,6 +251,7 @@ for (const [name, sc] of Object.entries(scenarios)) {
         setTimeout(() => {
           window.postMessage(scenario.init, '*');
           for (const m of scenario.after) setTimeout(() => window.postMessage(m, '*'), 20);
+          (scenario.click || []).forEach((sel, i) => setTimeout(() => document.querySelector(sel)?.click(), 60 + i * 40));
         }, 0);
       }
     },

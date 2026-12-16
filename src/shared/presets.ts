@@ -1,4 +1,4 @@
-import type { PersonaPreset, ProviderId } from './types';
+import type { BuiltinProviderId, PersonaPreset } from './types';
 
 export const PERSONA_PRESETS: PersonaPreset[] = [
   {
@@ -88,7 +88,7 @@ export const PERSONA_PRESETS: PersonaPreset[] = [
 ];
 
 /** The character each provider gets when a new meeting seats one invitee per provider. */
-export const DEFAULT_PRESET_BY_PROVIDER: Record<ProviderId, string> = {
+export const DEFAULT_PRESET_BY_PROVIDER: Record<string, string> = {
   claude: 'skeptic',
   codex: 'engineer',
   antigravity: 'visionary',
@@ -110,11 +110,17 @@ export const PARTICIPANT_COLORS = [
 
 export const HUMAN_COLOR = '#A371F7';
 
-export const PROVIDER_META: Record<ProviderId, { label: string; vendor: string; short: string; color: string }> = {
-  claude: { label: 'Claude Code', vendor: 'Anthropic', short: 'Claude', color: '#D97757' },
-  codex: { label: 'Codex', vendor: 'OpenAI', short: 'Codex', color: '#10A37F' },
-  antigravity: { label: 'Antigravity', vendor: 'Google', short: 'Gemini', color: '#4285F4' },
+export const PROVIDER_META: Record<BuiltinProviderId, { label: string; vendor: string; brand: string; color: string }> = {
+  claude: { label: 'Claude Code', vendor: 'Anthropic', brand: 'Claude', color: '#D97757' },
+  codex: { label: 'Codex', vendor: 'OpenAI', brand: 'Codex', color: '#10A37F' },
+  antigravity: { label: 'Antigravity', vendor: 'Google', brand: 'Antigravity', color: '#4285F4' },
 };
+
+/** Colors for providers the user adds, in order. */
+export const CUSTOM_PROVIDER_COLORS = ['#2BB3C0', '#E5A00D', '#DB4C8E', '#7CB342', '#8E7CC3', '#F06D50'];
+
+/** Fallback color for a provider that is no longer set up. */
+export const UNKNOWN_PROVIDER_COLOR = '#8A8A8A';
 
 export const LENGTH_WORDS: Record<'brief' | 'standard' | 'detailed', number> = {
   brief: 70,

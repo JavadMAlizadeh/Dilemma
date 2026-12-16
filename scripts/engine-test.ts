@@ -1,7 +1,12 @@
 // Tests the meeting engine's turn-taking with a fake provider (no CLIs, no tokens).
 //   npm test
 import assert from 'node:assert/strict';
-import { createMeeting } from '../src/meeting/factory';
+import { parseAlignment } from '../src/meeting/alignment';
+import { createMeeting, renameAutoSeats } from '../src/meeting/factory';
+import { buildArgs, splitCommand } from '../src/providers/command';
+import { withoutDuplicates } from '../src/providers/registry';
+import { initials, seatName } from '../src/shared/util';
+import { meetingToMarkdown } from '../src/meeting/minutes';
 import { MeetingSession } from '../src/meeting/session';
 import { TurnAborted, TurnError, type TurnRequest, type TurnResult } from '../src/providers/types';
 import type { Meeting, ProviderInfo, SessionState } from '../src/shared/types';
@@ -10,6 +15,10 @@ const providers: ProviderInfo[] = (['claude', 'codex', 'antigravity'] as const).
   id,
   label: id,
   vendor: id,
+  brand: id.charAt(0).toUpperCase() + id.slice(1),
+  color: '#888888',
+  kind: 'builtin',
+  fileAccess: true,
   available: true,
   models: [{ id: 'fake', label: 'Fake' }],
   efforts: [],
@@ -40,17 +49,56 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** What the fake analyst answers: everyone apart in round 1, everyone together at the end. */
+function fakeAnalysis(prompt: string, names: string[]): string {
+  const final = prompt.includes('Map the final positions');
+  const [a, b, c] = names;
+  const groupOf = (n: string) => (final || n !== c ? 'G1' : 'G2');
+  return '```json\n' + JSON.stringify({
+    groups: [{ key: 'G1', label: 'Option A' }, { key: 'G2', label: 'Option B' }],
+    positions: names.map((n) => ({ name: n, group: groupOf(n), stance: `${n} on ${groupOf(n)}`, confidence: 70 })),
+    agreement: [
+      { a, b, score: 80 },
+      { a, b: c, score: final ? 70 : 20 },
+      { a: b, b: c, score: final ? 60 : 30 },
+    ],
+    decision: final ? names.map((n) => ({ name: n, score: 90 })) : undefined,
+    summary: final ? 'Everyone ended on Option A.' : `${c} prefers Option B.`,
+  }) + '\n```';
+}
+
 function setup(
-  opts: { rounds?: number; pause?: boolean; closing?: boolean; delay?: number; failOnce?: { name: string; kind?: string }[] } = {},
+  opts: {
+    rounds?: number;
+    pause?: boolean;
+    closing?: boolean;
+    delay?: number;
+    failOnce?: { name: string; kind?: string }[];
+    alignment?: boolean;
+  } = {},
 ) {
   const meeting = createMeeting({ userName: 'Sam', providers, rounds: opts.rounds ?? 1, agenda: 'Test dilemma?' });
+  // Engine tests use short fixture names; seat names have tests of their own.
+  meeting.participants.filter((p) => p.kind === 'ai').forEach((p, i) => (p.name = ['Ada', 'Max', 'Nova'][i]));
   meeting.settings.pauseAfterRound = opts.pause ?? false;
   meeting.settings.closingStatements = opts.closing ?? true;
+  meeting.settings.trackAlignment = opts.alignment ?? false;
   const calls: Call[] = [];
   const failOnce = [...(opts.failOnce ?? [])];
   const delay = opts.delay ?? 5;
   const session = new MeetingSession(meeting, {
     async runTurn(_provider, req: TurnRequest): Promise<TurnResult> {
+      if (req.systemPrompt.includes('meeting analyst')) {
+        const stage = /end of round (\d+)/.exec(req.prompt)?.[1] ?? 'final';
+        calls.push({ name: 'analyst', kind: stage });
+        const f = failOnce.findIndex((x) => x.name === 'analyst' && (!x.kind || x.kind === stage));
+        if (f >= 0) {
+          failOnce.splice(f, 1);
+          throw new TurnError('analysis failed on purpose');
+        }
+        await sleep(delay, req.signal);
+        return { text: fakeAnalysis(req.prompt, names), model: 'fake' };
+      }
       const name = /^You are ([^,.]+)/.exec(req.systemPrompt)?.[1] ?? '?';
       const kind = kindOf(req.prompt);
       calls.push({ name, kind });
@@ -67,7 +115,8 @@ function setup(
     },
     save: () => undefined,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
-    cwd: () => '/tmp',
+    folders: (m) => m.folders,
+    neutralCwd: () => '/tmp',
     limits: () => ({ timeoutMs: 5000, maxTranscriptChars: 50000 }),
   });
   const names = meeting.participants.filter((p) => p.kind === 'ai').map((p) => p.name);
@@ -89,10 +138,96 @@ function idle(session: MeetingSession): Promise<SessionState> {
   });
 }
 
-const seq = (calls: Call[]) => calls.map((c) => `${c.name}:${c.kind}`);
+/** Resolves once the engine is idle and no alignment analysis is in flight. */
+async function settled(session: MeetingSession): Promise<SessionState> {
+  for (;;) {
+    const s = await idle(session);
+    if (!s.analyzing.length) return s;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+/** Read through a function so assertions earlier in a test don't narrow the type. */
+const stagesOf = (m: Meeting) => (m.alignment ?? []).map((x) => x.stage);
+
+const seq = (calls: Call[]) => calls.filter((c) => c.name !== 'analyst').map((c) => `${c.name}:${c.kind}`);
 const kinds = (m: Meeting) => m.messages.map((x) => x.kind);
 
 const tests: [string, () => Promise<void>][] = [
+  [
+    'alignment is mapped after each round and after the conclusion, without holding up the meeting',
+    async () => {
+      const { meeting, session, calls, names } = setup({ rounds: 2, alignment: true });
+      session.start();
+      await settled(session);
+      assert.equal(meeting.status, 'concluded');
+      assert.equal(seq(calls).length, 10, 'every turn still ran');
+      assert.deepEqual(calls.filter((c) => c.name === 'analyst').map((c) => c.kind), ['1', '2', 'final']);
+      const snaps = meeting.alignment ?? [];
+      assert.deepEqual(snaps.map((s) => s.stage), ['r1', 'r2', 'final']);
+      const r1 = snaps[0];
+      assert.equal(r1.groups.length, 2);
+      assert.equal(r1.consensus, Math.round((80 + 20 + 30) / 3));
+      const final = snaps[2];
+      assert.deepEqual(final.groups.map((g) => g.key), ['G1'], 'only held positions are kept');
+      assert.equal(final.decision?.length, 3);
+      const md = meetingToMarkdown(meeting);
+      assert.ok(md.includes('## Alignment') && md.includes('Option A (' + names.join(', ') + ')'));
+    },
+  ],
+  [
+    'a failed analysis is recorded, the meeting carries on, and it can be mapped again',
+    async () => {
+      const { meeting, session } = setup({ rounds: 1, closing: false, alignment: true, failOnce: [{ name: 'analyst', kind: '1' }] });
+      session.start();
+      await settled(session);
+      assert.equal(meeting.status, 'concluded');
+      assert.ok(meeting.alignment?.find((s) => s.stage === 'r1')?.error);
+      assert.ok(!meeting.alignment?.find((s) => s.stage === 'final')?.error);
+      session.analyze();
+      await settled(session);
+      assert.ok(!meeting.alignment?.find((s) => s.stage === 'r1')?.error);
+    },
+  ],
+  [
+    'with alignment off nothing is mapped until asked',
+    async () => {
+      const { meeting, session, calls } = setup({ rounds: 1, closing: false });
+      session.start();
+      await settled(session);
+      assert.equal(calls.filter((c) => c.name === 'analyst').length, 0);
+      assert.ok(!meeting.alignment, "nothing mapped");
+      session.analyze('final');
+      await settled(session);
+      assert.deepEqual(stagesOf(meeting), ['final']);
+    },
+  ],
+  [
+    'the analysis parser copes with fences, first names, 0-1 scores and skipped pairs',
+    async () => {
+      const { meeting, names } = setup();
+      const [a, b, c] = names;
+      const reply = `Here you go:\n\`\`\`json\n${JSON.stringify({
+        groups: [{ key: 'G1', label: 'Yes' }, { key: 'G2', label: 'No' }, { key: 'G3', label: 'Nobody' }],
+        positions: [
+          { name: a, group: 'G1', stance: 'yes', confidence: 0.8 },
+          { name: b.toUpperCase(), group: 'G1', stance: 'yes too' },
+          { name: c, group: 'G9', stance: 'unsure' },
+          { name: 'Stranger', group: 'G2', stance: 'no' },
+        ],
+        agreement: [{ a, b: c, score: 0.4 }],
+        summary: 'Mostly yes.',
+      })}\n\`\`\``;
+      const snap = parseAlignment(reply, meeting, 'r1', meeting.participants[1].id);
+      assert.deepEqual(snap.groups.map((g) => g.key), ['G1']);
+      assert.equal(snap.positions.length, 3);
+      assert.equal(snap.positions[0].confidence, 80);
+      assert.equal(snap.positions[2].group, null, 'unknown group key means no position');
+      assert.deepEqual(snap.agreement.map((x) => x.score), [85], 'pair with the unplaced member dropped; same-group pair filled in');
+      assert.equal(snap.consensus, 85);
+      assert.throws(() => parseAlignment('no json here', meeting, 'r1', 'x'));
+    },
+  ],
   [
     'autopilot runs every round, closing statements and the conclusion',
     async () => {
@@ -260,6 +395,80 @@ const tests: [string, () => Promise<void>][] = [
       assert.ok(session.resetToDraft());
       assert.equal(meeting.status, 'draft');
       assert.equal(meeting.messages.length, 0);
+    },
+  ],
+  [
+    'new invitees are named after their seat, "Claude - Opus 5.5", and stay unique',
+    async () => {
+      const claude: ProviderInfo = {
+        ...providers[0],
+        models: [
+          { id: '', label: 'Default (opus)' },
+          { id: 'opus', label: 'Opus (latest)', name: 'Opus 5.5' },
+          { id: 'claude-fable-5-2', label: 'Claude Fable 5.2' },
+        ],
+        suggestedModel: 'opus',
+      };
+      assert.equal(seatName(claude, 'claude', 'opus'), 'Claude - Opus 5.5');
+      assert.equal(seatName(claude, 'claude', 'claude-fable-5-2'), 'Claude - Fable 5.2');
+      assert.equal(seatName(claude, 'claude', ''), 'Claude - Opus 5.5', 'Default (opus) is named after opus');
+      const m = createMeeting({ userName: 'Sam', providers: [claude, claude], rounds: 1 });
+      const names = m.participants.filter((p) => p.kind === 'ai').map((p) => p.name);
+      assert.deepEqual(names, ['Claude - Opus 5.5', 'Claude - Opus 5.5 (2)']);
+      // An older meeting's preset names follow the seat; a name the user typed stays.
+      m.participants[1].name = 'Ada';
+      m.participants[2].name = 'Dr. Who';
+      renameAutoSeats(m, [claude]);
+      assert.equal(m.participants[1].name, 'Claude - Opus 5.5');
+      assert.equal(m.participants[2].name, 'Dr. Who');
+      const agy: ProviderInfo = { ...providers[2], brand: 'Antigravity', models: [{ id: 'g-high', label: 'Gemini 4 Hydrogen (High)' }], suggestedModel: 'g-high' };
+      assert.equal(seatName(agy, 'antigravity', 'g-high'), 'Antigravity - Gemini 4 Hydrogen');
+      const old = createMeeting({ userName: 'Sam', providers: [agy], rounds: 1 });
+      old.participants[1].name = 'Antigravity - Gemini 4 Hydrogen (High)';
+      renameAutoSeats(old, [agy]);
+      assert.equal(old.participants[1].name, 'Antigravity - Gemini 4 Hydrogen', 'older names with a note are updated');
+      assert.equal(initials('Claude - Opus 5.5'), 'CO');
+      assert.equal(initials('Ada Lovelace'), 'AL');
+    },
+  ],
+  [
+    '@mentions work with seat names: full name, brand, model, and the longest match wins',
+    async () => {
+      const { session, meeting } = setup({ rounds: 1, pause: true, delay: 1 });
+      const ais = meeting.participants.filter((p) => p.kind === 'ai');
+      ais[0].name = 'Claude - Opus 5.5';
+      ais[1].name = 'Claude - Opus 5.5 (2)';
+      ais[2].name = 'Codex - GPT-6.3-Astra';
+      const mentions = (t: string) => (session as any).mentions(t) as string[];
+      assert.deepEqual(mentions('@Claude - Opus 5.5 (2) what do you think?'), [ais[1].id]);
+      assert.deepEqual(mentions('@Claude - Opus 5.5, and you?'), [ais[0].id]);
+      assert.deepEqual(mentions('@Claude both of you'), [ais[0].id, ais[1].id]);
+      assert.deepEqual(mentions('@GPT-6.3-Astra then @Codex'), [ais[2].id]);
+      assert.deepEqual(mentions('nobody here'), []);
+    },
+  ],
+  [
+    'model lists drop a Default that repeats a listed model, and repeated labels',
+    async () => {
+      const r = withoutDuplicates([
+        { id: '', label: 'Default (gpt-6.3-astra)' },
+        { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' },
+        { id: 'gpt-6.3-astra-2', label: 'GPT-6.3-Astra' },
+        { id: 'gpt-6-luna', label: 'GPT-6-Luna' },
+      ]);
+      assert.deepEqual(r.models.map((m) => m.id), ['gpt-6.3-astra', 'gpt-6-luna']);
+      assert.equal(r.defaultModel, 'gpt-6.3-astra');
+      const keep = withoutDuplicates([{ id: '', label: 'Default' }, { id: 'x', label: 'X' }]);
+      assert.deepEqual(keep.models.map((m) => m.id), ['', 'x'], 'a Default that names no model stays');
+    },
+  ],
+  [
+    'command-line providers: quoting, {model} and {prompt}',
+    async () => {
+      assert.deepEqual(splitCommand(`copilot -p {prompt} --model "{model}" --flag 'a b'`), ['copilot', '-p', '{prompt}', '--model', '{model}', '--flag', 'a b']);
+      assert.throws(() => splitCommand('bad "quote'));
+      assert.deepEqual(buildArgs(['run', '{model}'], 'llama3.2', 'hi'), { args: ['run', 'llama3.2'], stdin: 'hi' });
+      assert.deepEqual(buildArgs(['--model', '{model}', '-p', '{prompt}'], '', 'hi'), { args: ['-p', 'hi'], stdin: undefined });
     },
   ],
 ];

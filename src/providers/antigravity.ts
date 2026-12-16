@@ -7,8 +7,10 @@ import {
   TurnAborted,
   TurnError,
   withExtras,
+  withoutEmail,
   type Logger,
   type ProviderAdapter,
+  type ProviderAuth,
   type ProviderDetection,
   type ProviderSettings,
   type TurnRequest,
@@ -37,6 +39,19 @@ export class AntigravityAdapter implements ProviderAdapter {
     private readonly settings: () => ProviderSettings,
     private readonly log: Logger,
   ) {}
+
+  readonly auth: ProviderAuth = {
+    loginArgs: ['login'],
+    logoutArgs: ['logout'],
+    dropEnv: () => [],
+    status: async (bin) => {
+      const r = await runProcess({ bin, args: ['login', '--status'], cwd: os.tmpdir(), timeoutMs: 20000 });
+      if (r.code !== 0) return { signedIn: false };
+      // "Signed in as someone@example.com (Google OAuth)." -> "Google OAuth"
+      const how = /\(([^)]+)\)/.exec(r.stdout)?.[1];
+      return { signedIn: true, detail: how ? withoutEmail(how) : undefined };
+    },
+  };
 
   async detect(): Promise<ProviderDetection> {
     const s = this.settings();
@@ -99,6 +114,7 @@ export class AntigravityAdapter implements ProviderAdapter {
     ];
     if (req.model) args.push('--model', req.model);
     if (req.effort) args.push('--effort', req.effort);
+    for (const dir of req.folders.slice(1)) args.push('--add-dir', dir);
 
     // agy has no system-prompt flag, so the meeting instructions travel with the prompt.
     const content = `<meeting_instructions>\n${req.systemPrompt}\n</meeting_instructions>\n\n${req.prompt}`;

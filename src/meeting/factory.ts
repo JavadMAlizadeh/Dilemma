@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_PRESET_BY_PROVIDER, HUMAN_COLOR, PARTICIPANT_COLORS, PERSONA_PRESETS } from '../shared/presets';
 import type { Attachment, Meeting, MeetingSettings, Participant, ProviderInfo } from '../shared/types';
+import { isAutoName, seatName, uniqueName } from '../shared/util';
 
 export function defaultSettings(rounds: number): MeetingSettings {
   return {
@@ -11,6 +12,7 @@ export function defaultSettings(rounds: number): MeetingSettings {
     closingStatements: true,
     chairId: '',
     workspaceAccess: false,
+    trackAlignment: true,
   };
 }
 
@@ -27,6 +29,8 @@ export function createMeeting(opts: {
   agenda?: string;
   context?: string;
   attachments?: Attachment[];
+  /** Seat one invitee per available provider. Default true; new meetings in the view start with none. */
+  seatInvitees?: boolean;
 }): Meeting {
   const human: Participant = {
     id: 'you',
@@ -37,13 +41,16 @@ export function createMeeting(opts: {
     color: HUMAN_COLOR,
   };
   const available = opts.providers.filter((p) => p.available);
-  const seats = available.length ? available : opts.providers;
+  const seats = opts.seatInvitees === false ? [] : available.length ? available : opts.providers;
+  const names: string[] = [human.name];
   const invitees = seats.map((prov, i): Participant => {
-    const preset = PERSONA_PRESETS.find((x) => x.id === DEFAULT_PRESET_BY_PROVIDER[prov.id]) ?? PERSONA_PRESETS[i];
+    const preset = PERSONA_PRESETS.find((x) => x.id === DEFAULT_PRESET_BY_PROVIDER[prov.id]) ?? PERSONA_PRESETS[i % PERSONA_PRESETS.length];
+    const name = uniqueName(seatName(prov, prov.id, prov.suggestedModel), names);
+    names.push(name);
     return {
       id: newParticipantId(),
       kind: 'ai',
-      name: preset.name,
+      name,
       role: preset.role,
       persona: preset.persona,
       provider: prov.id,
@@ -59,6 +66,7 @@ export function createMeeting(opts: {
     agenda: opts.agenda ?? '',
     context: opts.context ?? '',
     attachments: opts.attachments ?? [],
+    folders: [],
     participants: [human, ...invitees],
     settings: { ...defaultSettings(opts.rounds), chairId: invitees[0]?.id ?? '' },
     messages: [],
@@ -81,9 +89,39 @@ export function duplicateMeeting(m: Meeting): Meeting {
     status: 'draft',
     round: 0,
     conclusion: undefined,
+    alignment: undefined,
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/** A draft nobody has written anything into yet; it can be reused for the next new meeting. */
+export function isBlankDraft(m: Meeting): boolean {
+  return (
+    m.status === 'draft' &&
+    !m.title.trim() &&
+    !m.agenda.trim() &&
+    !m.context.trim() &&
+    !m.attachments.length &&
+    !(m.folders ?? []).length &&
+    !m.messages.length
+  );
+}
+
+/** Gives invitees that still carry a name Dilemma picked the current "Brand - Model" name. */
+export function renameAutoSeats(m: Meeting, providers: ProviderInfo[]): void {
+  const taken: string[] = m.participants.filter((p) => p.kind === 'human').map((p) => p.name);
+  const auto = new Set<string>();
+  for (const p of m.participants) {
+    if (p.kind !== 'ai') continue;
+    if (isAutoName(p, providers.find((x) => x.id === p.provider))) auto.add(p.id);
+    else taken.push(p.name);
+  }
+  for (const p of m.participants) {
+    if (!auto.has(p.id)) continue;
+    p.name = uniqueName(seatName(providers.find((x) => x.id === p.provider), p.provider, p.model), taken);
+    taken.push(p.name);
+  }
 }
 
 /** Fills in anything missing from a meeting file written by an older version. */
@@ -97,12 +135,14 @@ export function normalizeMeeting(raw: any): Meeting {
     agenda: typeof raw.agenda === 'string' ? raw.agenda : '',
     context: typeof raw.context === 'string' ? raw.context : '',
     attachments: Array.isArray(raw.attachments) ? raw.attachments : [],
+    folders: Array.isArray(raw.folders) ? raw.folders.filter((f: unknown) => typeof f === 'string') : [],
     participants: Array.isArray(raw.participants) ? raw.participants : [],
     settings,
     messages: Array.isArray(raw.messages) ? raw.messages : [],
     status: raw.status === 'active' || raw.status === 'concluded' ? raw.status : 'draft',
     round: typeof raw.round === 'number' ? raw.round : 0,
     conclusion: typeof raw.conclusion === 'string' ? raw.conclusion : undefined,
+    alignment: Array.isArray(raw.alignment) ? raw.alignment : undefined,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : now,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : now,
   };

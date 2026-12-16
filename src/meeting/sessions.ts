@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { ProviderRegistry } from '../providers/registry';
 import type { Logger } from '../providers/types';
+import type { Meeting } from '../shared/types';
 import { MeetingSession } from './session';
 import type { MeetingStore } from './store';
 
@@ -31,7 +32,8 @@ export class SessionManager implements vscode.Disposable {
       runTurn: (provider, req) => this.registry.runTurn(provider, req),
       save: (m) => this.store.save(m),
       log: this.log,
-      cwd: (workspaceAccess) => this.cwd(workspaceAccess),
+      folders: (m) => this.folders(m),
+      neutralCwd: () => this.neutralCwd(),
       limits: () => {
         const c = vscode.workspace.getConfiguration('dilemma');
         return {
@@ -66,10 +68,23 @@ export class SessionManager implements vscode.Disposable {
     return this.roomDir;
   }
 
-  private cwd(workspaceAccess: boolean): string {
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
-    if (workspaceAccess && folder?.scheme === 'file') return folder.fsPath;
-    return this.neutralCwd();
+  /** The meeting's folders that still exist, plus the workspace folder when the meeting may read it. */
+  folders(m: Meeting): string[] {
+    const out: string[] = [];
+    const add = (dir: string) => {
+      const abs = path.resolve(dir);
+      if (out.includes(abs)) return;
+      try {
+        if (fs.statSync(abs).isDirectory()) out.push(abs);
+        else this.log.warn(`Not a folder, skipped: ${abs}`);
+      } catch {
+        this.log.warn(`Folder not found, skipped: ${abs}`);
+      }
+    };
+    for (const dir of m.folders ?? []) add(dir);
+    const ws = vscode.workspace.workspaceFolders?.[0]?.uri;
+    if (m.settings.workspaceAccess && ws?.scheme === 'file') add(ws.fsPath);
+    return out;
   }
 
   dispose(): void {

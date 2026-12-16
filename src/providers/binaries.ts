@@ -21,7 +21,7 @@ function isExecutable(p: string): boolean {
   }
 }
 
-function which(name: string): string | undefined {
+export function which(name: string): string | undefined {
   const exts = isWin ? ['.exe', '.cmd', '.bat', ''] : [''];
   for (const dir of augmentedPath().split(path.delimiter)) {
     for (const ext of exts) {

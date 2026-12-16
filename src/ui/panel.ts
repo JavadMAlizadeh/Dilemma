@@ -1,11 +1,11 @@
 import * as vscode from 'vscode';
-import { validateMeeting } from '../meeting/factory';
+import { isBlankDraft, renameAutoSeats, validateMeeting } from '../meeting/factory';
 import { displayTitle } from '../meeting/prompts';
 import type { SessionManager } from '../meeting/sessions';
 import type { MeetingStore } from '../meeting/store';
 import type { ProviderRegistry } from '../providers/registry';
 import type { Logger } from '../providers/types';
-import { PERSONA_PRESETS, PROVIDER_META } from '../shared/presets';
+import { PERSONA_PRESETS } from '../shared/presets';
 import type { Attachment, HostToWebview, Meeting, Participant, WebviewToHost } from '../shared/types';
 import { webviewHtml } from './html';
 
@@ -91,6 +91,9 @@ function applyDraft(target: Meeting, src: Meeting): void {
       .filter((a) => a && typeof a.content === 'string')
       .map((a) => ({ name: str(a.name, 'attachment'), path: str(a.path), content: a.content, truncated: a.truncated || undefined }));
   }
+  if (Array.isArray(src.folders)) {
+    target.folders = [...new Set(src.folders.filter((f): f is string => typeof f === 'string' && f.trim() !== ''))];
+  }
   if (Array.isArray(src.participants) && src.participants.some((p) => p?.kind === 'human')) {
     target.participants = src.participants.map(
       (p): Participant => ({
@@ -99,7 +102,7 @@ function applyDraft(target: Meeting, src: Meeting): void {
         name: str(p.name).trim().slice(0, 60),
         role: str(p.role).trim().slice(0, 80),
         persona: str(p.persona).slice(0, 4000),
-        provider: p.kind === 'human' ? undefined : p.provider,
+        provider: p.kind === 'human' ? undefined : str(p.provider),
         model: p.kind === 'human' ? undefined : str(p.model),
         effort: p.kind === 'human' ? undefined : str(p.effort),
         color: /^#[0-9a-f]{6}$/i.test(str(p.color)) ? p.color : '#888888',
@@ -116,13 +119,25 @@ function applyDraft(target: Meeting, src: Meeting): void {
       closingStatements: !!s.closingStatements,
       chairId: str(s.chairId),
       workspaceAccess: !!s.workspaceAccess,
+      trackAlignment: s.trackAlignment !== false,
     };
   }
 }
 
-/** One webview panel per open meeting. */
-export class MeetingPanels implements vscode.Disposable {
-  private readonly panels = new Map<string, vscode.WebviewPanel>();
+/**
+ * The Dilemma view: one webview, in whichever sidebar the user keeps it, that
+ * shows one meeting at a time. It opens on a new meeting's setup; History
+ * switches it to an older one. Sessions keep running when it shows another.
+ */
+export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposable {
+  static readonly viewId = 'dilemma.meetings';
+  private static readonly currentKey = 'dilemma.currentMeeting';
+
+  private view?: vscode.WebviewView;
+  private ready = false;
+  private currentId?: string;
+  private unbind: (() => void)[] = [];
+  private readonly subs: vscode.Disposable[] = [];
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -131,97 +146,177 @@ export class MeetingPanels implements vscode.Disposable {
     private readonly registry: ProviderRegistry,
     private readonly editors: EditorTracker,
     private readonly log: Logger,
+    private readonly memento: vscode.Memento,
+    /** Makes (or reuses) a blank draft for a new meeting. */
+    private readonly newDraft: () => Promise<Meeting>,
   ) {}
 
-  open(id: string): void {
-    const existing = this.panels.get(id);
-    if (existing) {
-      existing.reveal();
-      return;
-    }
-    const meeting = this.store.get(id);
-    const session = this.sessions.get(id);
-    if (!meeting || !session) {
+  resolveWebviewView(view: vscode.WebviewView): void {
+    this.view = view;
+    this.ready = false;
+    view.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'dist'), vscode.Uri.joinPath(this.extensionUri, 'media')],
+    };
+    view.webview.html = webviewHtml(view.webview, this.extensionUri);
+    const messages = view.webview.onDidReceiveMessage((msg: WebviewToHost) => {
+      this.handle(msg).catch((err) => {
+        const text = err instanceof Error ? err.message : String(err);
+        this.log.error(`Webview request ${msg?.type} failed: ${text}`);
+        this.post({ type: 'toast', level: 'error', text });
+      });
+    });
+    // You may have signed in or out elsewhere (in the provider's own extension): look again.
+    const visible = view.onDidChangeVisibility(() => {
+      if (view.visible) void this.recheck();
+    });
+    const focus = vscode.window.onDidChangeWindowState((s) => {
+      if (s.focused && view.visible) void this.recheck();
+    });
+    view.onDidDispose(() => {
+      visible.dispose();
+      focus.dispose();
+      messages.dispose();
+      this.view = undefined;
+      this.ready = false;
+    });
+    this.updateDescription();
+  }
+
+  /** The meeting the view shows. */
+  get current(): string | undefined {
+    return this.currentId;
+  }
+
+  /** Shows a meeting in the view, and brings the view forward. */
+  async show(id: string, reveal = true): Promise<void> {
+    if (!this.store.get(id)) {
       void vscode.window.showErrorMessage('That meeting no longer exists.');
       return;
     }
-    const panel = vscode.window.createWebviewPanel('dilemma.meeting', displayTitle(meeting), vscode.ViewColumn.Active, {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'dist'), vscode.Uri.joinPath(this.extensionUri, 'media')],
-    });
-    panel.iconPath = {
-      light: vscode.Uri.joinPath(this.extensionUri, 'media', 'dilemma-light.svg'),
-      dark: vscode.Uri.joinPath(this.extensionUri, 'media', 'dilemma-dark.svg'),
-    };
-    panel.webview.html = webviewHtml(panel.webview, this.extensionUri);
-
-    const post = (msg: HostToWebview) => void panel.webview.postMessage(msg);
-    const offs = [
-      session.on('state', (state) => post({ type: 'state', state })),
-      session.on('meeting', (m) => {
-        panel.title = displayTitle(m);
-        post({ type: 'meeting', meeting: m });
-      }),
-      session.on('turnStart', (e) => post({ type: 'turnStart', ...e })),
-      session.on('delta', (e) => post({ type: 'delta', ...e })),
-      session.on('reset', (e) => post({ type: 'reset', ...e })),
-      session.on('turnEnd', (e) => post({ type: 'turnEnd', ...e })),
-    ];
-    const messages = panel.webview.onDidReceiveMessage((msg: WebviewToHost) => {
-      this.handle(id, panel, msg).catch((err) => {
-        const text = err instanceof Error ? err.message : String(err);
-        this.log.error(`Webview request ${msg?.type} failed: ${text}`);
-        post({ type: 'toast', level: 'error', text });
-      });
-    });
-    panel.onDidDispose(() => {
-      for (const off of offs) off();
-      messages.dispose();
-      this.panels.delete(id);
-    });
-    this.panels.set(id, panel);
+    this.select(id);
+    if (reveal) await vscode.commands.executeCommand(`${MeetingView.viewId}.focus`);
+    if (this.ready) await this.sendInit();
   }
 
-  /** Tell an open panel that its meeting changed outside the panel (e.g. renamed). */
+  private lastCheck = 0;
+
+  /** Looks for the providers again (at most every 15 s) and tells the view if anything changed. */
+  private async recheck(): Promise<void> {
+    if (!this.ready || Date.now() - this.lastCheck < 15_000) return;
+    this.lastCheck = Date.now();
+    const key = (list: { id: string; available: boolean; signedIn?: boolean }[]) =>
+      list.map((p) => `${p.id}:${p.available}:${p.signedIn}`).join(',');
+    const before = key(await this.registry.info());
+    const after = await this.registry.info(true);
+    if (key(after) !== before) this.post({ type: 'providers', providers: after });
+  }
+
+  /** Sends the provider list again, after providers were added, removed or re-checked. */
+  async providersChanged(): Promise<void> {
+    if (!this.ready) return;
+    this.post({ type: 'providers', providers: await this.registry.info() });
+  }
+
+  /** Tells the view that its meeting changed outside it (e.g. renamed). */
   refresh(id: string): void {
-    const panel = this.panels.get(id);
     const m = this.store.get(id);
-    if (!panel || !m) return;
-    panel.title = displayTitle(m);
-    void panel.webview.postMessage({ type: 'meeting', meeting: m } satisfies HostToWebview);
-  }
-
-  close(id: string): void {
-    this.panels.get(id)?.dispose();
+    if (id !== this.currentId || !m) return;
+    this.updateDescription();
+    this.post({ type: 'meeting', meeting: m });
   }
 
   dispose(): void {
-    for (const panel of [...this.panels.values()]) panel.dispose();
-    this.panels.clear();
+    for (const off of this.unbind) off();
+    for (const s of this.subs) s.dispose();
   }
 
-  private async handle(id: string, panel: vscode.WebviewPanel, msg: WebviewToHost): Promise<void> {
-    const m = this.store.get(id);
+  private post(msg: HostToWebview): void {
+    if (this.view && this.ready) void this.view.webview.postMessage(msg);
+  }
+
+  /** Points the view at a meeting and forwards that meeting's session events. */
+  private select(id: string): void {
+    for (const off of this.unbind) off();
+    this.unbind = [];
+    this.currentId = id;
+    void this.memento.update(MeetingView.currentKey, id);
     const session = this.sessions.get(id);
+    if (session) {
+      this.unbind.push(
+        session.on('state', (state) => this.post({ type: 'state', state })),
+        session.on('meeting', (m) => {
+          this.updateDescription();
+          this.post({ type: 'meeting', meeting: m });
+        }),
+        session.on('turnStart', (e) => this.post({ type: 'turnStart', ...e })),
+        session.on('delta', (e) => this.post({ type: 'delta', ...e })),
+        session.on('reset', (e) => this.post({ type: 'reset', ...e })),
+        session.on('turnEnd', (e) => this.post({ type: 'turnEnd', ...e })),
+      );
+    }
+    this.updateDescription();
+  }
+
+  /** First load: the unfinished meeting the view showed last, else a new meeting's setup. */
+  private async ensureSelected(): Promise<void> {
+    if (this.currentId && this.store.get(this.currentId)) return;
+    const last = this.store.get(this.memento.get<string>(MeetingView.currentKey) ?? '');
+    // A blank draft (nothing written yet) starts over as a fresh setup.
+    if (last && last.status !== 'concluded' && !isBlankDraft(last)) this.select(last.id);
+    else this.select((await this.newDraft()).id);
+  }
+
+  private async sendInit(): Promise<void> {
+    const id = this.currentId;
+    const m = id ? this.store.get(id) : undefined;
+    const session = id ? this.sessions.get(id) : undefined;
     if (!m || !session) return;
-    const post = (out: HostToWebview) => void panel.webview.postMessage(out);
+    const providers = await this.registry.info();
+    // A draft from before seat names (Ada, Max...) gets "Claude - Opus 5.5" names; started meetings keep theirs.
+    if (m.status === 'draft') {
+      const before = m.participants.map((p) => p.name).join('\n');
+      renameAutoSeats(m, providers);
+      if (m.participants.map((p) => p.name).join('\n') !== before) {
+        m.updatedAt = Date.now();
+        await this.store.save(m);
+      }
+    }
+    this.post({
+      type: 'init',
+      meeting: m,
+      providers,
+      presets: PERSONA_PRESETS,
+      state: session.state,
+      hasWorkspace: !!vscode.workspace.workspaceFolders?.length,
+      live: session.liveTurn,
+    });
+  }
+
+  private updateDescription(): void {
+    if (!this.view) return;
+    const m = this.currentId ? this.store.get(this.currentId) : undefined;
+    this.view.description = !m || m.status === 'draft' ? (m?.title.trim() || 'New meeting') : displayTitle(m);
+  }
+
+  private async handle(msg: WebviewToHost): Promise<void> {
+    if (msg.type === 'ready') {
+      this.ready = true;
+      await this.ensureSelected();
+      await this.sendInit();
+      return;
+    }
+    const id = this.currentId;
+    const m = id ? this.store.get(id) : undefined;
+    const session = id ? this.sessions.get(id) : undefined;
+    if (!id || !m || !session) return;
+    const post = (out: HostToWebview) => this.post(out);
     switch (msg.type) {
-      case 'ready':
-        post({
-          type: 'init',
-          meeting: m,
-          providers: await this.registry.info(),
-          presets: PERSONA_PRESETS,
-          state: session.state,
-          hasWorkspace: !!vscode.workspace.workspaceFolders?.length,
-        });
-        return;
       case 'updateDraft':
         if (m.status !== 'draft') return;
         applyDraft(m, msg.meeting);
         m.updatedAt = Date.now();
-        panel.title = displayTitle(m);
+        this.updateDescription();
         await this.store.save(m);
         return;
       case 'start': {
@@ -261,6 +356,9 @@ export class MeetingPanels implements vscode.Disposable {
       case 'reopen':
         session.reopen();
         return;
+      case 'analyze':
+        session.analyze(msg.stage);
+        return;
       case 'editSetup':
         if (!session.resetToDraft()) {
           post({ type: 'toast', level: 'error', text: 'The setup can only be changed before anyone has spoken.' });
@@ -272,6 +370,9 @@ export class MeetingPanels implements vscode.Disposable {
       case 'duplicate':
         await vscode.commands.executeCommand('dilemma.duplicateMeeting', id);
         return;
+      case 'newMeeting':
+        await vscode.commands.executeCommand('dilemma.newMeeting');
+        return;
       case 'copyText':
         await vscode.env.clipboard.writeText(msg.text);
         post({ type: 'toast', level: 'info', text: 'Copied to the clipboard.' });
@@ -282,6 +383,28 @@ export class MeetingPanels implements vscode.Disposable {
         if (skipped.length) post({ type: 'toast', level: 'error', text: `Not attached: ${skipped.join(', ')}` });
         return;
       }
+      case 'addFolders': {
+        const uris = await vscode.window.showOpenDialog({
+          canSelectFiles: false,
+          canSelectFolders: true,
+          canSelectMany: true,
+          openLabel: 'Let invitees read',
+          title: 'Folders the invitees may open and search (read-only)',
+          defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+        });
+        const folders = (uris ?? []).filter((u) => u.scheme === 'file').map((u) => u.fsPath);
+        if (folders.length) post({ type: 'folders', folders });
+        return;
+      }
+      case 'addProvider':
+        await vscode.commands.executeCommand('dilemma.addProvider');
+        return;
+      case 'manageProvider':
+        await vscode.commands.executeCommand('dilemma.manageProvider', msg.id);
+        return;
+      case 'removeProvider':
+        await vscode.commands.executeCommand('dilemma.removeProvider', msg.id);
+        return;
       case 'attachSelection': {
         const editor = this.editors.editorWithSelection();
         if (editor) post({ type: 'attachments', attachments: [attachmentFromEditor(editor)] });
@@ -295,7 +418,7 @@ export class MeetingPanels implements vscode.Disposable {
         post({
           type: 'toast',
           level: missing.length ? 'error' : 'info',
-          text: missing.length ? `Not available: ${missing.join(', ')}. See Dilemma: Show Log.` : 'All three providers are ready.',
+          text: missing.length ? `Not available: ${missing.join(', ')}. See Dilemma: Show Log.` : 'All providers are ready.',
         });
         return;
       }
@@ -308,7 +431,8 @@ export class MeetingPanels implements vscode.Disposable {
   private async testParticipant(p: Participant, post: (msg: HostToWebview) => void): Promise<void> {
     if (p.kind !== 'ai' || !p.provider) return;
     const provider = p.provider;
-    const who = `${p.name || 'Invitee'} (${PROVIDER_META[provider].label}${p.model ? ` · ${p.model}` : ''})`;
+    const label = (await this.registry.info()).find((x) => x.id === provider)?.label ?? provider;
+    const who = `${p.name || 'Invitee'} (${label}${p.model ? ` · ${p.model}` : ''})`;
     await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: `Dilemma: testing ${who}…`, cancellable: true },
       async (_progress, token) => {
@@ -322,7 +446,7 @@ export class MeetingPanels implements vscode.Disposable {
             model: p.model ?? '',
             effort: p.effort ?? '',
             cwd: this.sessions.neutralCwd(),
-            workspaceAccess: false,
+            folders: [],
             signal: abort.signal,
             timeoutMs: 180_000,
           });

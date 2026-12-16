@@ -24,6 +24,8 @@ const settings = (): ProviderSettings => ({
   codexIsolateUserConfig: true,
   antigravityCleanUp: true,
   extensionPaths: {},
+  custom: [],
+  hidden: [],
 });
 
 const CHEAP: Record<string, { model: string; effort: string }> = {
@@ -54,6 +56,11 @@ async function main(): Promise<void> {
   meeting.settings.pauseAfterRound = false;
   meeting.settings.responseLength = 'brief';
   meeting.settings.closingStatements = true;
+  meeting.settings.trackAlignment = true;
+  // --chair <provider> picks who writes the conclusion and maps the alignment.
+  const chairArg = process.argv[process.argv.indexOf('--chair') + 1];
+  const chair = process.argv.includes('--chair') ? meeting.participants.find((p) => p.provider === chairArg) : undefined;
+  if (chair) meeting.settings.chairId = chair.id;
 
   const room = path.join(os.tmpdir(), 'dilemma-smoke-room');
   fs.mkdirSync(room, { recursive: true });
@@ -61,7 +68,8 @@ async function main(): Promise<void> {
     runTurn: (provider, req) => registry.runTurn(provider, req),
     save: () => undefined,
     log,
-    cwd: () => room,
+    folders: () => [],
+    neutralCwd: () => room,
     limits: () => ({ timeoutMs: 240_000, maxTranscriptChars: 60_000 }),
   });
 
@@ -76,7 +84,8 @@ async function main(): Promise<void> {
 
   const finished = new Promise<void>((resolve) =>
     session.on('state', (s) => {
-      if (!s.running && (meeting.status === 'concluded' || s.awaitingUser)) resolve();
+      // Wait for the alignment maps too: they run in the background.
+      if (!s.running && !s.analyzing.length && (meeting.status === 'concluded' || s.awaitingUser)) resolve();
     }),
   );
   session.start();
@@ -88,8 +97,20 @@ async function main(): Promise<void> {
   console.log(`\n\nstatus: ${meeting.status} · ${(Date.now() - started) / 1000}s`);
   const errors = meeting.messages.filter((m) => m.kind === 'error');
   if (errors.length) console.log(`errors: ${errors.map((e) => e.text).join(' | ')}`);
+  const snaps = meeting.alignment ?? [];
+  for (const s of snaps) {
+    const who = (id: string) => meeting.participants.find((p) => p.id === id)?.name ?? id;
+    console.log(
+      s.error
+        ? `alignment ${s.stage}: FAILED ${s.error}`
+        : `alignment ${s.stage}: consensus ${s.consensus} · ${s.groups.map((g) => `${g.label} [${s.positions.filter((x) => x.group === g.key).map((x) => who(x.participantId)).join(', ')}]`).join(' / ')}${s.decision ? ` · decision ${s.decision.map((d) => `${who(d.participantId)} ${d.score}`).join(', ')}` : ''} (${s.model})`,
+    );
+  }
+  const alignmentOk = snaps.length >= 2 && snaps.every((s) => !s.error);
   console.log('\n' + meetingToMarkdown(meeting));
-  process.exit(meeting.status === 'concluded' && !errors.length ? 0 : 1);
+  // Give fire-and-forget cleanups (Antigravity deletes each turn's conversation) time to finish.
+  await new Promise((r) => setTimeout(r, 4000));
+  process.exit(meeting.status === 'concluded' && !errors.length && alignmentOk ? 0 : 1);
 }
 
 main().catch((err) => {

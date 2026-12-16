@@ -9,8 +9,10 @@ import {
   TurnAborted,
   TurnError,
   withExtras,
+  withoutEmail,
   type Logger,
   type ProviderAdapter,
+  type ProviderAuth,
   type ProviderDetection,
   type ProviderSettings,
   type TurnRequest,
@@ -49,6 +51,18 @@ export class CodexAdapter implements ProviderAdapter {
     private readonly settings: () => ProviderSettings,
     private readonly log: Logger,
   ) {}
+
+  readonly auth: ProviderAuth = {
+    loginArgs: ['login'],
+    logoutArgs: ['logout'],
+    dropEnv: () => [],
+    status: async (bin) => {
+      const r = await runProcess({ bin, args: ['login', 'status'], cwd: os.tmpdir(), timeoutMs: 20000 });
+      const line = `${r.stdout}\n${r.stderr}`.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '';
+      if (r.code !== 0 || /not logged in/i.test(line)) return { signedIn: false };
+      return { signedIn: true, detail: withoutEmail(line.replace(/^logged in (using|with|as)\s*/i, '')) || undefined };
+    },
+  };
 
   async detect(): Promise<ProviderDetection> {
     const s = this.settings();

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0
+
+- Add providers: GitHub Copilot and any other models VS Code offers through its language model API, or any command-line tool (for example Ollama). Use **Add provider** in the provider bar; the × removes one.
+- Folders: **Add folder…** lets every invitee open and search a folder's files, read-only. Claude Code and Antigravity get it through `--add-dir`, Codex through its read-only sandbox, and VS Code models through read-only file tools.
+- A new meeting starts with just you as host and the **Invite another** card.
+- An **Invite another** card picks the provider and model of a new invitee, so the same brand can sit at the table on several models.
+- Invitees are named after their seat, such as "Claude - Opus 5.5", and the name follows the model until you type your own. `@Claude` asks every Claude invitee; `@Opus 5.5` asks one.
+- Dilemma knows whether Claude Code, Codex and Antigravity are signed in, re-checks when the view opens or VS Code regains focus, and can sign in or out: click the provider in the provider bar.
+- Any provider can be removed with its ×, the built-in ones included; **Add provider** brings those back. Provider chips read like invitee names, such as "Claude - 2.1.347".
+- An invitee's color is one dot that opens the palette.
+- Cards, messages and Alignment cells have a colored outline instead of a colored left edge and tint.
+- Model lists have no repeats: Claude lists Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 once each (always the newest of each), and a "Default (…)" entry is left out when the model it means is listed.
+- Fixed: the invitee color picker was hidden by a style from the Alignment charts, and attachments didn't show when the setup first opened.
+
+## 0.2.0
+
+- Alignment view: consensus per round, each member's position at every stage (shared color = shared position), pairwise agreement for any stage, and agreement with the final decision.
+- Maps are made in the background after each round and after the conclusion by the conclusion writer's model. Turn this off in the setup; you can still map stages on demand.
+- Minutes include an Alignment section.
+- The Dilemma view is now the meeting itself: it opens on a new meeting's setup (seating your last lineup), runs meetings in place instead of in editor tabs, and has a History button for past meetings.
+
 ## 0.1.0
 
 First version.

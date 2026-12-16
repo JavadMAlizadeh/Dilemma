@@ -11,6 +11,7 @@ import {
   withExtras,
   type Logger,
   type ProviderAdapter,
+  type ProviderAuth,
   type ProviderDetection,
   type ProviderSettings,
   type TurnRequest,
@@ -28,6 +29,16 @@ const MODELS: ModelOption[] = [
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
 ];
 
+/**
+ * Short name of a model for invitee names: an alias ("opus") is named after the
+ * newest model it stands for ("Opus 5.5"), a full id after its label.
+ */
+function nameOf(id: string): string | undefined {
+  const exact = MODELS.find((m) => m.id === id && id.startsWith('claude-'));
+  const target = exact ?? MODELS.find((m) => m.id.startsWith(`claude-${id}-`));
+  return target?.label.replace(/^Claude\s+/, '');
+}
+
 /** Claude Code through its headless print mode: `claude -p --output-format stream-json`. */
 export class ClaudeAdapter implements ProviderAdapter {
   readonly id = 'claude' as const;
@@ -37,6 +48,23 @@ export class ClaudeAdapter implements ProviderAdapter {
     private readonly settings: () => ProviderSettings,
     private readonly log: Logger,
   ) {}
+
+  readonly auth: ProviderAuth = {
+    loginArgs: ['auth', 'login'],
+    logoutArgs: ['auth', 'logout'],
+    dropEnv: () => (this.settings().claudeUseLogin ? ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'] : []),
+    status: async (bin) => {
+      const useLogin = this.settings().claudeUseLogin;
+      if (!useLogin && (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)) {
+        return { signedIn: true, detail: 'API key' };
+      }
+      const r = await runProcess({ bin, args: ['auth', 'status'], cwd: os.tmpdir(), env: childEnv(this.auth.dropEnv()), timeoutMs: 20000 });
+      const o = JSON.parse(r.stdout);
+      if (!o?.loggedIn) return { signedIn: false };
+      const plan = typeof o.subscriptionType === 'string' && o.subscriptionType ? `Claude ${o.subscriptionType.charAt(0).toUpperCase()}${o.subscriptionType.slice(1)}` : '';
+      return { signedIn: true, detail: plan || (typeof o.authMethod === 'string' ? o.authMethod : undefined) };
+    },
+  };
 
   async detect(): Promise<ProviderDetection> {
     const s = this.settings();
@@ -70,8 +98,17 @@ export class ClaudeAdapter implements ProviderAdapter {
       id: '',
       label: user ? `Default (${user})` : 'Default',
       description: 'The model set in your Claude Code settings',
+      name: user ? nameOf(user) : undefined,
     };
-    return withExtras([def, ...MODELS], this.settings().extraModels.claude);
+    // An alias ("opus") always means the newest model of its family, so it is listed
+    // under that model's name ("Opus 5.5") and the full id it stands for is left out.
+    const aliases = MODELS.filter((m) => !m.id.startsWith('claude-')).map((m) => {
+      const name = nameOf(m.id);
+      return { ...m, label: name ?? m.label, name, description: `Always the newest ${m.id.charAt(0).toUpperCase()}${m.id.slice(1)} model` };
+    });
+    const covered = new Set(aliases.map((a) => a.name));
+    const full = MODELS.filter((m) => m.id.startsWith('claude-') && !covered.has(nameOf(m.id))).map((m) => ({ ...m, name: nameOf(m.id) }));
+    return withExtras([def, ...aliases, ...full], this.settings().extraModels.claude);
   }
 
   suggested(models: ModelOption[]): { model: string; effort: string } {
@@ -93,8 +130,10 @@ export class ClaudeAdapter implements ProviderAdapter {
       '--system-prompt',
       req.systemPrompt,
       '--tools',
-      req.workspaceAccess ? 'Read,Grep,Glob' : '',
+      req.folders.length ? 'Read,Grep,Glob' : '',
     ];
+    // The working directory is the first folder; the others are added to the workspace.
+    for (const dir of req.folders.slice(1)) args.push('--add-dir', dir);
     if (req.model) args.push('--model', req.model);
     if (req.effort) args.push('--effort', req.effort);
 

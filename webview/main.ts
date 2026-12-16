@@ -1,5 +1,5 @@
 import { marked } from 'marked';
-import { LENGTH_WORDS, PARTICIPANT_COLORS, PROVIDER_META } from '../src/shared/presets';
+import { LENGTH_WORDS, PARTICIPANT_COLORS, UNKNOWN_PROVIDER_COLOR } from '../src/shared/presets';
 import type {
   HostToWebview,
   Meeting,
@@ -12,7 +12,8 @@ import type {
   TurnKind,
   WebviewToHost,
 } from '../src/shared/types';
-import { displayTitle, validateMeeting } from '../src/shared/util';
+import { displayTitle, initials, isAutoName, seatName, uniqueName, validateMeeting } from '../src/shared/util';
+import { renderAlignment, type AlignDeps } from './alignment';
 
 interface VsCodeApi {
   postMessage(msg: unknown): void;
@@ -115,6 +116,9 @@ const ICONS: Record<string, string> = {
   x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
   mic: '<rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2"/>',
   clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/>',
+  chat: '<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>',
+  overlap: '<circle cx="6" cy="8" r="3.8"/><circle cx="10" cy="8" r="3.8"/>',
+  folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3.2l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
 };
 
 function icon(name: keyof typeof ICONS): HTMLElement {
@@ -135,13 +139,6 @@ function logo(small = false): HTMLElement {
   return span;
 }
 
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return '?';
-  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
-  return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
-}
-
 function avatar(p: Participant | undefined, pulse = false): HTMLElement {
   return h('span', { class: `avatar${pulse ? ' pulse' : ''}`, style: { '--c': p?.color ?? '#888888' } }, initials(p?.name ?? '?'));
 }
@@ -158,6 +155,14 @@ function providerInfo(id: ProviderId | undefined): ProviderInfo | undefined {
   return providers.find((p) => p.id === id);
 }
 
+function providerColor(id: ProviderId | undefined): string {
+  return providerInfo(id)?.color ?? UNKNOWN_PROVIDER_COLOR;
+}
+
+function providerLabel(id: ProviderId | undefined): string {
+  return providerInfo(id)?.label ?? id ?? '';
+}
+
 function modelLabel(provider: ProviderId | undefined, model: string | undefined): string {
   if (!model) return 'default';
   return providerInfo(provider)?.models.find((m) => m.id === model)?.label ?? model;
@@ -165,7 +170,7 @@ function modelLabel(provider: ProviderId | undefined, model: string | undefined)
 
 function seatText(p: Participant, model?: string): string {
   if (!p.provider) return '';
-  const parts = [PROVIDER_META[p.provider].short, modelLabel(p.provider, model || p.model)];
+  const parts = [providerInfo(p.provider)?.brand ?? p.provider, modelLabel(p.provider, model || p.model)];
   if (p.effort) parts.push(p.effort);
   return parts.join(' · ');
 }
@@ -174,7 +179,7 @@ function seatBadge(p: Participant | undefined, model?: string): HTMLElement | nu
   if (!p?.provider) return null;
   return h(
     'span',
-    { class: 'seat', style: { '--pc': PROVIDER_META[p.provider].color }, title: PROVIDER_META[p.provider].label },
+    { class: 'seat', style: { '--pc': providerColor(p.provider) }, title: providerLabel(p.provider) },
     h('span', { class: 'dot' }),
     seatText(p, model),
   );
@@ -233,6 +238,9 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       presets = msg.presets;
       session = msg.state;
       hasWorkspace = msg.hasWorkspace;
+      // The view may have switched to another meeting: start from its own state.
+      live = msg.live ? { ...msg.live } : undefined;
+      roomView = 'discussion';
       render(true);
       break;
     case 'meeting': {
@@ -285,6 +293,14 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       if (meeting && mode === 'setup') {
         meeting.attachments.push(...msg.attachments);
         renderAttachmentChips();
+        draftChanged();
+      }
+      break;
+    case 'folders':
+      if (meeting && mode === 'setup') {
+        for (const f of msg.folders) if (!meeting.folders.includes(f)) meeting.folders.push(f);
+        renderFolderChips();
+        refreshFolderWarnings();
         draftChanged();
       }
       break;
@@ -422,7 +438,7 @@ function renderSetup(): void {
     section(
       'Invitees',
       'Everyone at the table. Each AI invitee runs on the provider and model you pick and plays the character you give it.',
-      [h('div', { class: 'cards' }, ...m.participants.map((p) => (p.kind === 'human' ? humanCard(p) : inviteeCard(p)))), addInviteeBar()],
+      [h('div', { class: 'cards' }, ...m.participants.map((p) => (p.kind === 'human' ? humanCard(p) : inviteeCard(p))), addCard())],
     ),
     section('How the meeting runs', '', [settingsBlock()]),
     h(
@@ -433,6 +449,9 @@ function renderSetup(): void {
     ),
   );
   app.replaceChildren(root);
+  renderAttachmentChips();
+  renderFolderChips();
+  refreshFolderWarnings();
   growAll();
   window.scrollTo(0, scroll);
 }
@@ -445,19 +464,55 @@ function providerBar(): HTMLElement {
       h(
         'span',
         {
-          class: `prov ${p.available ? 'ok' : 'missing'}`,
-          style: { '--pc': PROVIDER_META[p.id].color },
-          title: p.available ? `${p.label} ${p.version ?? ''}\n${p.binaryPath ?? ''}` : (p.error ?? 'Not found'),
+          class: `prov ${p.available ? 'ok' : 'missing'}${p.signedIn === false ? ' signed-out' : ''}`,
+          style: { '--pc': p.color },
+          role: 'button',
+          tabindex: '0',
+          title: [
+            p.label,
+            p.signedIn === false ? 'Signed out' : p.signedIn ? `Signed in${p.account ? ` (${p.account})` : ''}` : '',
+            p.available ? (p.version ?? '') : (p.error ?? 'Not found'),
+            p.canSignIn ? (p.signedIn === false ? 'Click to sign in' : 'Click to sign out or check again') : 'Click to check again or remove',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          onclick: () => post({ type: 'manageProvider', id: p.id }),
+          onkeydown: (e: KeyboardEvent) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              post({ type: 'manageProvider', id: p.id });
+            }
+          },
         },
         h('span', { class: 'dot' }),
-        p.label,
-        h('span', { class: 'ver' }, p.available ? (p.version ?? 'ready') : 'not found'),
+        // Same format as invitee names: "Claude - 2.1.347".
+        p.brand,
+        h('span', { class: 'ver' }, `- ${p.signedIn === false ? 'signed out' : p.available ? (p.version ?? 'ready') : 'not found'}`),
+        p.signedIn === false ? h('span', { class: 'sign-in' }, 'Sign in') : null,
+        h(
+          'button',
+          {
+            class: 'chip-x',
+            title: p.kind === 'builtin' ? `Remove ${p.label} from Dilemma (Add provider brings it back)` : `Remove ${p.label} from Dilemma`,
+            'aria-label': `Remove ${p.label}`,
+            onclick: (e: Event) => {
+              e.stopPropagation();
+              post({ type: 'removeProvider', id: p.id });
+            },
+          },
+          icon('x'),
+        ),
       ),
     ),
+    button('Add provider', 'plus', () => post({ type: 'addProvider' }), {
+      kind: 'ghost',
+      small: true,
+      title: 'Add more models: GitHub Copilot and other models VS Code offers, or any command-line tool',
+    }),
     button('Re-check', 'refresh', () => post({ type: 'refreshProviders' }), {
       kind: 'ghost',
       small: true,
-      title: 'Look for the CLIs again and reload the model lists',
+      title: 'Look for the providers again and reload the model lists',
     }),
   );
 }
@@ -466,16 +521,71 @@ function attachmentsField(): HTMLElement {
   return h(
     'div',
     { class: 'field' },
-    h('span', { class: 'label' }, 'Attachments'),
+    h('span', { class: 'label' }, 'Attachments and folders'),
     h('div', { class: 'attachments', id: 'attachments' }),
+    h('div', { class: 'attachments', id: 'folders' }),
     h(
       'div',
       { class: 'row' },
       button('Attach files…', 'clip', () => post({ type: 'attachFiles' }), { small: true }),
+      button('Add folder…', 'folder', () => post({ type: 'addFolders' }), {
+        small: true,
+        title: 'Let every invitee open and search the files in a folder (read-only)',
+      }),
       button('Add editor selection', 'selection', () => post({ type: 'attachSelection' }), { small: true }),
     ),
-    h('span', { class: 'hint' }, 'Attached text is shown to every invitee.'),
+    h(
+      'span',
+      { class: 'hint' },
+      'Attached text is shown to every invitee. In an added folder, invitees can open and search any file themselves, read-only.',
+    ),
   );
+}
+
+function renderFolderChips(): void {
+  const list = document.getElementById('folders');
+  const m = meeting;
+  if (!list || !m) return;
+  list.classList.toggle('hidden', !m.folders.length);
+  list.replaceChildren(
+    ...m.folders.map((f, i) =>
+      h(
+        'span',
+        { class: 'chip folder', title: `${f}\nInvitees can open and search every file in it (read-only).` },
+        icon('folder'),
+        f.split(/[\\/]/).filter(Boolean).pop() ?? f,
+        h('span', { class: 'chip-path' }, f),
+        h(
+          'button',
+          {
+            class: 'chip-x',
+            title: 'Remove',
+            onclick: (e: Event) => {
+              e.preventDefault();
+              m.folders.splice(i, 1);
+              renderFolderChips();
+              refreshFolderWarnings();
+              draftChanged();
+            },
+          },
+          icon('x'),
+        ),
+      ),
+    ),
+  );
+}
+
+/** Invitees can read something in this meeting: an added folder, or the workspace. */
+function readsFiles(): boolean {
+  const m = meeting;
+  return !!m && (m.folders.length > 0 || (m.settings.workspaceAccess && hasWorkspace));
+}
+
+/** Notes on invitee cards whose provider can't open the meeting's folders. */
+function refreshFolderWarnings(): void {
+  document.querySelectorAll<HTMLElement>('[data-folder-note]').forEach((el) => {
+    el.classList.toggle('hidden', !readsFiles());
+  });
 }
 
 function renderAttachmentChips(): void {
@@ -483,7 +593,7 @@ function renderAttachmentChips(): void {
   const m = meeting;
   if (!list || !m) return;
   if (!m.attachments.length) {
-    list.replaceChildren(h('span', { class: 'muted small' }, 'None'));
+    list.replaceChildren(h('span', { class: 'muted small' }, 'No attachments'));
     return;
   }
   list.replaceChildren(
@@ -594,10 +704,31 @@ function inviteeCard(p: Participant): HTMLElement {
   const prov = providerInfo(p.provider);
   const av = avatar(p);
   const models = [...(prov?.models ?? [])];
-  if (p.model && !models.some((x) => x.id === p.model)) models.push({ id: p.model, label: p.model });
+  // "Default (opus)" is no longer listed when it repeats Opus: seat the model it meant.
+  if (prov && !p.model && prov.defaultModel && !models.some((x) => x.id === '')) {
+    p.model = prov.defaultModel;
+    draftChanged();
+  }
+  if (p.model !== undefined && !models.some((x) => x.id === p.model)) models.push({ id: p.model, label: p.model || 'Default' });
 
   const card = h('div', { class: 'card invitee', style: { '--c': p.color } });
   const effortWrap = h('span', { class: 'effort-wrap' }, effortSelect(p));
+  const effortField = labeled('Effort', effortWrap);
+  // Providers without effort levels (Copilot, command-line tools) get no Effort picker.
+  const showEffort = () => effortField.classList.toggle('hidden', !effortsFor(p).length && !p.effort);
+  showEffort();
+  const nameInput = h('input', {
+    class: 'name-input',
+    value: p.name,
+    placeholder: 'Name',
+    title: p.name,
+    oninput: (e: Event) => {
+      p.name = val(e);
+      av.textContent = initials(p.name);
+      refreshChairSelect();
+      draftChanged();
+    },
+  });
   card.append(
     h(
       'div',
@@ -606,17 +737,7 @@ function inviteeCard(p: Participant): HTMLElement {
       h(
         'div',
         { class: 'name-role' },
-        h('input', {
-          class: 'name-input',
-          value: p.name,
-          placeholder: 'Name',
-          oninput: (e: Event) => {
-            p.name = val(e);
-            av.textContent = initials(p.name);
-            refreshChairSelect();
-            draftChanged();
-          },
-        }),
+        nameInput,
         h('input', {
           class: 'role-input',
           value: p.role,
@@ -627,6 +748,10 @@ function inviteeCard(p: Participant): HTMLElement {
           },
         }),
       ),
+      colorPicker(p, (c) => {
+        card.style.setProperty('--c', c);
+        av.style.setProperty('--c', c);
+      }),
       button('', 'beaker', () => post({ type: 'testParticipant', participant: p }), {
         kind: 'ghost',
         title: 'Test: ask this invitee to introduce themselves',
@@ -639,13 +764,15 @@ function inviteeCard(p: Participant): HTMLElement {
       labeled(
         'Provider',
         selectEl(
-          providers.map((x) => ({ value: x.id, label: x.available ? x.label : `${x.label} (not found)` })),
+          providerOptions(p.provider),
           p.provider ?? '',
           (v) => {
-            const np = providerInfo(v as ProviderId);
-            p.provider = v as ProviderId;
+            const np = providerInfo(v);
+            const auto = isAutoName(p, prov);
+            p.provider = v;
             p.model = np?.suggestedModel ?? '';
             p.effort = np?.suggestedEffort ?? '';
+            if (auto) renameToSeat(p);
             renderSetup();
             draftChanged();
           },
@@ -657,19 +784,27 @@ function inviteeCard(p: Participant): HTMLElement {
           models.map((x) => ({ value: x.id, label: x.label, title: x.description })),
           p.model ?? '',
           (v) => {
+            const auto = isAutoName(p, prov);
             p.model = v;
             if (p.effort && !effortsFor(p).includes(p.effort)) p.effort = '';
             effortWrap.replaceChildren(effortSelect(p));
+            showEffort();
+            if (auto) {
+              renameToSeat(p);
+              nameInput.value = p.name;
+              av.textContent = initials(p.name);
+              refreshChairSelect();
+            }
             draftChanged();
           },
         ),
       ),
-      labeled('Effort', effortWrap),
+      effortField,
     ),
     labeled(
       'Character',
       selectEl(
-        [{ value: '', label: 'Custom (write below) or pick a preset…' }, ...presets.map((pr) => ({ value: pr.id, label: `${pr.role} (${pr.name})` }))],
+        [{ value: '', label: 'Custom (write below) or pick a preset…' }, ...presets.map((pr) => ({ value: pr.id, label: pr.role }))],
         presetIdFor(p),
         (v) => applyPreset(p, v),
       ),
@@ -684,40 +819,100 @@ function inviteeCard(p: Participant): HTMLElement {
         draftChanged();
       },
     }),
-    h(
-      'div',
-      { class: 'swatches', title: 'Color' },
+  );
+  if (prov && !prov.available) card.append(h('div', { class: 'warn-line' }, `${prov.label} isn't available: ${prov.error ?? 'not found'}`));
+  if (!prov && p.provider) card.append(h('div', { class: 'warn-line' }, `The provider "${p.provider}" is no longer set up. Pick another one.`));
+  if (prov && !prov.fileAccess) {
+    card.append(
+      h(
+        'div',
+        { class: 'card-note hidden', 'data-folder-note': '' },
+        `${prov.label} is told where the folders are, but whether it can open them depends on the tool.`,
+      ),
+    );
+  }
+  return card;
+}
+
+/** One color dot; clicking it opens the palette. */
+function colorPicker(p: Participant, onPick: (color: string) => void): HTMLElement {
+  const dot = h('span', { class: 'color-dot', style: { '--s': p.color } });
+  const pop = h('div', { class: 'color-pop hidden', role: 'listbox', 'aria-label': 'Color' });
+  const close = () => {
+    pop.classList.add('hidden');
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const outside = (e: Event) => {
+    if (!wrap.contains(e.target as Node)) close();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      close();
+      trigger.focus();
+    }
+  };
+  const fill = () =>
+    pop.replaceChildren(
       ...PARTICIPANT_COLORS.map((c) =>
         h('button', {
           class: `swatch${c === p.color ? ' on' : ''}`,
           style: { '--s': c },
           title: c,
+          role: 'option',
+          'aria-selected': String(c === p.color),
           onclick: () => {
             p.color = c;
-            card.style.setProperty('--c', c);
-            av.style.setProperty('--c', c);
-            card.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', (s as HTMLElement).title === c));
+            dot.style.setProperty('--s', c);
+            onPick(c);
+            close();
             draftChanged();
           },
         }),
       ),
-    ),
+    );
+  const trigger = h(
+    'button',
+    {
+      class: 'btn ghost color-btn',
+      title: 'Color',
+      'aria-label': 'Change color',
+      'aria-haspopup': 'listbox',
+      onclick: () => {
+        if (!pop.classList.contains('hidden')) return close();
+        fill();
+        pop.classList.remove('hidden');
+        document.addEventListener('mousedown', outside, true);
+        document.addEventListener('keydown', onKey, true);
+        (pop.querySelector('.swatch.on') as HTMLElement | null)?.focus();
+      },
+    },
+    dot,
   );
-  if (prov && !prov.available) card.append(h('div', { class: 'warn-line' }, `${prov.label} isn't available: ${prov.error ?? 'not found'}`));
-  return card;
+  const wrap = h('span', { class: 'color-wrap' }, trigger, pop);
+  return wrap;
 }
 
 function applyPreset(p: Participant, presetId: string): void {
   const pr = presets.find((x) => x.id === presetId);
   if (!pr || !meeting) return;
-  const name = p.name.trim().toLowerCase();
-  const nameIsDefault = !name || presets.some((x) => x.name.toLowerCase() === name);
-  const taken = meeting.participants.some((o) => o.id !== p.id && o.name.trim().toLowerCase() === pr.name.toLowerCase());
-  if (nameIsDefault && !taken) p.name = pr.name;
+  if (!p.name.trim()) renameToSeat(p);
   p.role = pr.role;
   p.persona = pr.persona;
   renderSetup();
   draftChanged();
+}
+
+/** Names an invitee after its seat, "Claude - Opus 5.5", unique in the meeting. */
+function renameToSeat(p: Participant): void {
+  const others = meeting!.participants.filter((o) => o.id !== p.id).map((o) => o.name);
+  p.name = uniqueName(seatName(providerInfo(p.provider), p.provider, p.model), others);
+}
+
+function providerOptions(current?: ProviderId): { value: string; label: string; title?: string }[] {
+  const out: { value: string; label: string; title?: string }[] = providers.map((x) => ({ value: x.id, label: x.available ? x.brand : `${x.brand} (not found)`, title: x.label }));
+  if (current && !providers.some((x) => x.id === current)) out.push({ value: current, label: `${current} (removed)` });
+  return out;
 }
 
 function newId(): string {
@@ -728,30 +923,29 @@ function newId(): string {
   }
 }
 
-function addInvitee(provider: ProviderId): void {
+function addInvitee(provider: ProviderId, model: string): void {
   const m = meeting!;
   if (aiList().length >= MAX_INVITEES) return;
-  const used = new Set(m.participants.map((p) => p.name.trim().toLowerCase()));
   const usedPersonas = new Set(m.participants.map((p) => p.persona));
-  const preset =
-    presets.find((x) => !used.has(x.name.toLowerCase()) && !usedPersonas.has(x.persona)) ??
-    presets.find((x) => !used.has(x.name.toLowerCase())) ??
-    presets[0];
+  const preset = presets.find((x) => !usedPersonas.has(x.persona)) ?? presets[aiList().length % presets.length];
   const prov = providerInfo(provider);
   const color =
     PARTICIPANT_COLORS.find((c) => !m.participants.some((p) => p.color === c)) ??
     PARTICIPANT_COLORS[m.participants.length % PARTICIPANT_COLORS.length];
+  const efforts = prov?.models.find((x) => x.id === model)?.efforts ?? prov?.efforts ?? [];
+  const effort = prov?.suggestedEffort && efforts.includes(prov.suggestedEffort) ? prov.suggestedEffort : '';
   const p: Participant = {
     id: newId(),
     kind: 'ai',
-    name: used.has(preset.name.toLowerCase()) ? `${preset.name} ${m.participants.length}` : preset.name,
-    role: preset.role,
-    persona: preset.persona,
+    name: '',
+    role: preset?.role ?? '',
+    persona: preset?.persona ?? '',
     provider,
-    model: prov?.suggestedModel ?? '',
-    effort: prov?.suggestedEffort ?? '',
+    model,
+    effort,
     color,
   };
+  renameToSeat(p);
   m.participants.push(p);
   if (!m.settings.chairId) m.settings.chairId = p.id;
   renderSetup();
@@ -766,24 +960,73 @@ function removeInvitee(id: string): void {
   draftChanged();
 }
 
-function addInviteeBar(): HTMLElement {
+/** What the "+" card is set to, kept across re-renders. */
+const adding = { provider: '', model: '' };
+
+/** The last card in the grid: pick a provider and model, then add an invitee with them. */
+function addCard(): HTMLElement {
   const full = aiList().length >= MAX_INVITEES;
+  if (!providers.some((p) => p.id === adding.provider)) {
+    adding.provider = (providers.find((p) => p.available) ?? providers[0])?.id ?? '';
+    adding.model = providerInfo(adding.provider)?.suggestedModel ?? '';
+  }
+  const prov = providerInfo(adding.provider);
+  if (prov && !prov.models.some((x) => x.id === adding.model)) adding.model = prov.suggestedModel;
+  const preview = h('span', { class: 'add-preview' }, `Joins as “${seatName(prov, adding.provider, adding.model)}”`);
+  const modelWrap = h('span', { class: 'effort-wrap' });
+  const fillModels = () => {
+    const pi = providerInfo(adding.provider);
+    modelWrap.replaceChildren(
+      selectEl(
+        (pi?.models ?? []).map((x) => ({ value: x.id, label: x.label, title: x.description })),
+        adding.model,
+        (v) => {
+          adding.model = v;
+          preview.textContent = `Joins as “${seatName(providerInfo(adding.provider), adding.provider, v)}”`;
+        },
+        { 'aria-label': 'Model of the new invitee', disabled: full || !pi?.models.length },
+      ),
+    );
+  };
+  fillModels();
   return h(
     'div',
-    { class: 'add-bar' },
-    h('span', { class: 'muted' }, full ? `Up to ${MAX_INVITEES} invitees.` : 'Invite another:'),
-    ...providers.map((pr) =>
-      h(
-        'button',
-        {
-          class: 'btn secondary small',
-          disabled: full,
-          title: pr.available ? `Add an invitee powered by ${pr.label}` : `${pr.label} isn't available: ${pr.error ?? 'not found'}`,
-          onclick: () => addInvitee(pr.id),
-        },
-        h('span', { class: 'dot', style: { background: PROVIDER_META[pr.id].color } }),
-        `${pr.label}`,
+    { class: `card add-card${full ? ' full' : ''}` },
+    h('div', { class: 'add-head' }, h('span', { class: 'add-plus' }, icon('plus')), h('span', { class: 'add-title' }, 'Invite another')),
+    h(
+      'div',
+      { class: 'add-row' },
+      labeled(
+        'Provider',
+        selectEl(
+          providerOptions(),
+          adding.provider,
+          (v) => {
+            adding.provider = v;
+            adding.model = providerInfo(v)?.suggestedModel ?? '';
+            fillModels();
+            preview.textContent = `Joins as “${seatName(providerInfo(v), v, adding.model)}”`;
+          },
+          { 'aria-label': 'Provider of the new invitee', disabled: full },
+        ),
       ),
+      labeled('Model', modelWrap),
+    ),
+    h(
+      'div',
+      { class: 'add-foot' },
+      full ? h('span', { class: 'muted small' }, `Up to ${MAX_INVITEES} AI invitees.`) : preview,
+      button('Add', 'plus', () => addInvitee(adding.provider, adding.model), {
+        kind: 'primary',
+        small: true,
+        disabled: full || !adding.provider,
+        title: 'Seat a new invitee with this provider and model',
+      }),
+    ),
+    h(
+      'button',
+      { class: 'linkish', onclick: () => post({ type: 'addProvider' }), title: 'Add GitHub Copilot, other VS Code models, or a command-line tool' },
+      'Missing a provider? Add one…',
     ),
   );
 }
@@ -793,7 +1036,7 @@ function chairSelect(): HTMLSelectElement {
   const ais = aiList();
   const current = ais.some((p) => p.id === m.settings.chairId) ? m.settings.chairId : (ais[0]?.id ?? '');
   return selectEl(
-    ais.map((p) => ({ value: p.id, label: p.name || '(unnamed)' })),
+    ais.length ? ais.map((p) => ({ value: p.id, label: p.name || '(unnamed)' })) : [{ value: '', label: 'The first invitee you add' }],
     current,
     (v) => {
       m.settings.chairId = v;
@@ -892,13 +1135,23 @@ function settingsBlock(): HTMLElement {
       },
     ),
     toggle(
+      'Map the alignment after each round',
+      "After each round and after the conclusion, the conclusion writer's model maps where everyone stands and how far their positions overlap, for the Alignment charts. One short extra call each time.",
+      s.trackAlignment,
+      (v) => {
+        s.trackAlignment = v;
+        draftChanged();
+      },
+    ),
+    toggle(
       'Invitees may read this workspace',
       hasWorkspace
-        ? 'Read-only: they can open and search files in the first workspace folder to ground their arguments. Turns get slower.'
-        : 'Open a folder in VS Code to use this.',
+        ? 'Read-only: they can open and search files in the first workspace folder to ground their arguments. Turns get slower. To share other folders, use Add folder… above.'
+        : 'Open a folder in VS Code to use this, or use Add folder… above.',
       s.workspaceAccess,
       (v) => {
         s.workspaceAccess = v;
+        refreshFolderWarnings();
         draftChanged();
       },
       !hasWorkspace,
@@ -938,8 +1191,18 @@ interface RoomEls {
   hint: HTMLElement;
   pending: HTMLElement;
   mention: HTMLElement;
+  tabs: HTMLElement;
+  alignView: HTMLElement;
 }
 let room: RoomEls | undefined;
+let roomView: 'discussion' | 'alignment' = 'discussion';
+
+const alignDeps: AlignDeps = {
+  h,
+  avatar: (p) => avatar(p),
+  button: (label, iconName, onclick, opts) => button(label, iconName as keyof typeof ICONS | null, onclick, opts),
+  post,
+};
 const rendered = new Map<string, { key: string; el: HTMLElement }>();
 let agendaEl: HTMLDetailsElement | undefined;
 let agendaKey = '';
@@ -954,10 +1217,13 @@ function buildRoom(): void {
   const liveSlot = h('div', { class: 'live-slot' });
   const floor = h('div', { class: 'floor-slot' });
   const transcript = h('main', { class: 'transcript' }, h('div', { class: 'transcript-inner' }, list, liveSlot, floor));
+  const alignView = h('main', { class: 'align-view hidden' });
+  const tabs = h('div', { class: 'view-tabs', role: 'tablist', 'aria-label': 'View' });
   const textarea = h('textarea', {
     class: 'composer-input',
     rows: 1,
-    placeholder: 'Speak to the room…   @name addresses someone · Enter sends · Shift+Enter adds a line',
+    placeholder: 'Speak to the room… @name asks someone',
+    title: 'Enter sends · Shift+Enter adds a line · @name puts your question to one invitee',
   });
   const mention = h('div', { class: 'mention-box hidden' });
   const pending = h('div', { class: 'pending' });
@@ -977,11 +1243,11 @@ function buildRoom(): void {
   const head = h(
     'header',
     { class: 'room-head' },
-    h('div', { class: 'title-row' }, logo(true), h('div', { class: 'title-block' }, title, h('div', { class: 'subline' }, status, round)), actions),
+    h('div', { class: 'title-row' }, logo(true), h('div', { class: 'title-block' }, title, h('div', { class: 'subline' }, status, round)), tabs, actions),
     people,
   );
-  app.replaceChildren(h('div', { class: 'room' }, head, transcript, composer));
-  room = { title, status, round, actions, people, transcript, list, liveSlot, floor, textarea, hint, pending, mention };
+  app.replaceChildren(h('div', { class: 'room' }, head, transcript, alignView, composer));
+  room = { title, status, round, actions, people, transcript, list, liveSlot, floor, textarea, hint, pending, mention, tabs, alignView };
   rendered.clear();
   agendaEl = undefined;
   setupComposer(textarea);
@@ -1235,6 +1501,48 @@ function updateRoomChrome(): void {
   updateComposer();
   updateFloor();
   if (live) renderLive();
+  updateViewTabs();
+}
+
+// ----------------------------------------------------------------- discussion / alignment
+
+function setRoomView(view: 'discussion' | 'alignment'): void {
+  roomView = view;
+  updateViewTabs();
+  if (view === 'discussion') scrollToBottom();
+}
+
+function updateViewTabs(): void {
+  if (!room || !meeting) return;
+  const mapped = (meeting.alignment ?? []).filter((x) => !x.error).length;
+  const busy = (session?.analyzing ?? []).length > 0;
+  const tab = (view: 'discussion' | 'alignment', label: string, iconName: keyof typeof ICONS, extra?: Node | null) =>
+    h(
+      'button',
+      {
+        class: `view-tab${roomView === view ? ' on' : ''}`,
+        role: 'tab',
+        'aria-selected': roomView === view ? 'true' : 'false',
+        onclick: () => setRoomView(view),
+      },
+      icon(iconName),
+      label,
+      extra,
+    );
+  room.tabs.replaceChildren(
+    tab('discussion', 'Discussion', 'chat'),
+    tab(
+      'alignment',
+      'Alignment',
+      'overlap',
+      busy ? h('span', { class: 'tab-busy', title: 'Mapping…' }) : mapped ? h('span', { class: 'tab-count' }, String(mapped)) : null,
+    ),
+  );
+  room.transcript.classList.toggle('hidden', roomView !== 'discussion');
+  room.alignView.classList.toggle('hidden', roomView !== 'alignment');
+  if (roomView === 'alignment') {
+    renderAlignment(room.alignView, { meeting, session, participantById }, alignDeps);
+  }
 }
 
 function updateComposer(): void {
@@ -1262,7 +1570,13 @@ function updateFloor(): void {
       'div',
       { class: 'floor done' },
       text('The meeting has concluded.', 'Write below to reopen the discussion, or export the minutes.'),
-      h('div', { class: 'floor-actions' }, button('Export minutes', 'download', () => post({ type: 'exportMinutes' }), { small: true }), button('Reopen', 'refresh', () => post({ type: 'reopen' }), { small: true })),
+      h(
+        'div',
+        { class: 'floor-actions' },
+        button('New meeting', 'plus', () => post({ type: 'newMeeting' }), { kind: 'primary', small: true }),
+        button('Export minutes', 'download', () => post({ type: 'exportMinutes' }), { small: true }),
+        button('Reopen', 'refresh', () => post({ type: 'reopen' }), { small: true }),
+      ),
     );
   } else if (s?.awaitingUser) {
     const last = [...m.messages].reverse().find((x) => x.kind !== 'system');
@@ -1383,6 +1697,15 @@ function growToText(ta: HTMLTextAreaElement): void {
 function growAll(): void {
   document.querySelectorAll<HTMLTextAreaElement>('textarea.grow').forEach(growToText);
 }
+let alignFrame = 0;
+window.addEventListener('resize', () => {
+  if (mode !== 'room' || roomView !== 'alignment' || alignFrame) return;
+  alignFrame = requestAnimationFrame(() => {
+    alignFrame = 0;
+    updateViewTabs();
+  });
+});
+
 let growFrame = 0;
 window.addEventListener('resize', () => {
   if (mode !== 'setup' || growFrame) return;

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { TurnAborted, TurnError, type Logger, type TurnRequest, type TurnResult } from '../providers/types';
 import type {
+  LiveTurn,
   Meeting,
   MeetingMessage,
   MessageKind,
@@ -10,14 +11,27 @@ import type {
   SessionState,
   TurnKind,
 } from '../shared/types';
+import {
+  ANALYST_SYSTEM_PROMPT,
+  alignmentPrompt,
+  analystOf,
+  meetingAtStage,
+  parseAlignment,
+  roundOfStage,
+  stageHasSpeech,
+  stageOfRound,
+  upsertSnapshot,
+} from './alignment';
 import { aiParticipants, chairOf, cleanResponse, humanOf, systemPrompt, turnPrompt } from './prompts';
 
 export interface SessionDeps {
   runTurn(provider: ProviderId, req: TurnRequest): Promise<TurnResult>;
   save(meeting: Meeting): Promise<void> | void;
   log: Logger;
-  /** Working directory for CLI turns. */
-  cwd(workspaceAccess: boolean): string;
+  /** Folders the invitees may read in this meeting (that still exist). */
+  folders(meeting: Meeting): string[];
+  /** An empty folder to run turns in when there is nothing to read. */
+  neutralCwd(): string;
   limits(): { timeoutMs: number; maxTranscriptChars: number };
 }
 
@@ -64,6 +78,10 @@ export class MeetingSession {
   private stateTimer?: NodeJS.Timeout;
   /** Index in the transcript where the current conclusion phase began. */
   private conclusionFrom = 0;
+  /** Alignment analyses in flight, by stage. */
+  private readonly analyses = new Map<string, AbortController>();
+  /** Transcript length each stage was last analyzed at, to skip repeats. */
+  private readonly analyzedAt = new Map<string, number>();
 
   constructor(
     public readonly meeting: Meeting,
@@ -88,6 +106,12 @@ export class MeetingSession {
     return this.running;
   }
 
+  /** The turn being spoken right now, with the text so far. */
+  get liveTurn(): LiveTurn | undefined {
+    const c = this.current;
+    return c ? { messageId: c.messageId, participantId: c.participantId, kind: c.kind, text: c.text } : undefined;
+  }
+
   get state(): SessionState {
     const m = this.meeting;
     return {
@@ -102,6 +126,7 @@ export class MeetingSession {
       pendingUser: [...this.pendingUser],
       plannedRoundsDone:
         m.round > m.settings.rounds || (m.round === m.settings.rounds && !this.queue.some((q) => q.kind === 'speech')),
+      analyzing: [...this.analyses.keys()],
     };
   }
 
@@ -115,6 +140,7 @@ export class MeetingSession {
     m.round = 0;
     m.messages = [];
     m.conclusion = undefined;
+    this.clearAlignment();
     this.phase = 'discussion';
     this.queue = [];
     this.startRound();
@@ -235,6 +261,7 @@ export class MeetingSession {
     m.messages = [];
     m.round = 0;
     m.conclusion = undefined;
+    this.clearAlignment();
     this.phase = 'setup';
     this.queue = [];
     this.awaitingUser = false;
@@ -242,8 +269,31 @@ export class MeetingSession {
     return true;
   }
 
+  /**
+   * Map the alignment for one stage ("r2", "final") again, or, with no stage,
+   * for every finished stage that has no snapshot yet.
+   */
+  analyze(stage?: string): void {
+    const m = this.meeting;
+    if (m.status === 'draft' || this.disposed) return;
+    if (stage) {
+      if (stageHasSpeech(m, stage)) this.requestAlignment(stage, true);
+      return;
+    }
+    const have = new Set((m.alignment ?? []).filter((x) => !x.error).map((x) => x.stage));
+    const roundInProgress = this.running && this.phase === 'discussion' && this.queue.some((q) => q.kind === 'speech');
+    for (let r = 1; r <= m.round; r++) {
+      if (r === m.round && roundInProgress) continue;
+      const st = stageOfRound(r);
+      if (!have.has(st) && stageHasSpeech(m, st)) this.requestAlignment(st, true);
+    }
+    if (m.status === 'concluded' && !have.has('final') && stageHasSpeech(m, 'final')) this.requestAlignment('final', true);
+  }
+
   dispose(): void {
     this.disposed = true;
+    for (const a of this.analyses.values()) a.abort();
+    this.analyses.clear();
     this.current?.abort.abort();
     if (this.stateTimer) clearTimeout(this.stateTimer);
     this.emitter.removeAllListeners();
@@ -271,6 +321,7 @@ export class MeetingSession {
         }
         const item = this.queue.shift();
         if (!item) {
+          if (this.phase === 'discussion') this.requestAlignment(stageOfRound(this.meeting.round));
           if (heardHuman && this.phase === 'discussion') {
             // The human spoke as the round ended: the room responds.
             this.startRound();
@@ -326,6 +377,7 @@ export class MeetingSession {
         m.status = 'concluded';
         this.phase = 'concluded';
         this.awaitingUser = false;
+        this.requestAlignment('final');
         this.changed();
         return false;
       }
@@ -410,14 +462,15 @@ export class MeetingSession {
     const limits = this.deps.limits();
     const messageKind: MessageKind =
       item.kind === 'closing' ? 'closing' : item.kind === 'conclusion' ? 'conclusion' : 'speech';
+    const folders = this.deps.folders(m);
     try {
       const res = await this.deps.runTurn(p.provider, {
-        systemPrompt: systemPrompt(m, p, item.kind),
+        systemPrompt: systemPrompt(m, p, item.kind, folders),
         prompt: turnPrompt(m, p, item.kind, limits.maxTranscriptChars),
         model: p.model ?? '',
         effort: p.effort ?? '',
-        cwd: this.deps.cwd(m.settings.workspaceAccess),
-        workspaceAccess: m.settings.workspaceAccess,
+        cwd: folders[0] ?? this.deps.neutralCwd(),
+        folders,
         signal: abort.signal,
         timeoutMs: limits.timeoutMs,
         onDelta: (text) => {
@@ -494,6 +547,80 @@ export class MeetingSession {
     }
   }
 
+  // ---------------------------------------------------------------- alignment
+
+  private clearAlignment(): void {
+    for (const a of this.analyses.values()) a.abort();
+    this.analyses.clear();
+    this.analyzedAt.clear();
+    this.meeting.alignment = undefined;
+  }
+
+  /**
+   * Starts mapping a stage in the background; the meeting doesn't wait for it.
+   * Automatic requests honour the meeting's setting and skip a stage whose
+   * transcript hasn't changed since it was last mapped.
+   */
+  private requestAlignment(stage: string, manual = false): void {
+    const m = this.meeting;
+    if (this.disposed || (!manual && !m.settings.trackAlignment)) return;
+    if (!stageHasSpeech(m, stage)) return;
+    const size = meetingAtStage(m, stage).messages.length;
+    if (!manual && this.analyzedAt.get(stage) === size) return;
+    const analyst = analystOf(m);
+    if (!analyst?.provider) return;
+    this.analyzedAt.set(stage, size);
+    this.analyses.get(stage)?.abort();
+    const abort = new AbortController();
+    this.analyses.set(stage, abort);
+    this.emitState();
+    void this.runAlignment(stage, analyst.id, abort);
+  }
+
+  private async runAlignment(stage: string, analystId: string, abort: AbortController): Promise<void> {
+    const m = this.meeting;
+    const analyst = m.participants.find((p) => p.id === analystId);
+    const limits = this.deps.limits();
+    const what = stage === 'final' ? 'the final positions' : `round ${roundOfStage(stage)}`;
+    try {
+      if (!analyst?.provider) return;
+      const res = await this.deps.runTurn(analyst.provider, {
+        systemPrompt: ANALYST_SYSTEM_PROMPT,
+        prompt: alignmentPrompt(m, stage, limits.maxTranscriptChars),
+        model: analyst.model ?? '',
+        effort: analyst.effort ?? '',
+        cwd: this.deps.neutralCwd(),
+        folders: [],
+        signal: abort.signal,
+        timeoutMs: limits.timeoutMs,
+      });
+      if (abort.signal.aborted || this.disposed) return;
+      upsertSnapshot(m, parseAlignment(res.text, m, stage, analystId, res.model || analyst.model || undefined));
+      this.deps.log.info(`Mapped the alignment for ${what}.`);
+    } catch (err) {
+      if (abort.signal.aborted || err instanceof TurnAborted || this.disposed) return;
+      const message = err instanceof Error ? err.message : String(err);
+      this.deps.log.warn(`Could not map the alignment for ${what}: ${message}`);
+      this.analyzedAt.delete(stage);
+      // An earlier good map of this stage beats an error.
+      if (m.alignment?.some((x) => x.stage === stage && !x.error)) return;
+      upsertSnapshot(m, {
+        stage,
+        round: roundOfStage(stage) ?? m.round,
+        ts: Date.now(),
+        analystId,
+        error: message,
+        groups: [],
+        positions: [],
+        agreement: [],
+        summary: '',
+      });
+    } finally {
+      if (this.analyses.get(stage) === abort) this.analyses.delete(stage);
+      if (!this.disposed) this.changed();
+    }
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private appendHuman(text: string): void {
@@ -521,30 +648,38 @@ export class MeetingSession {
     });
   }
 
-  /** AI invitees addressed with @Name (or @FirstName), in the order they are mentioned. */
+  /**
+   * AI invitees addressed with @Name, in the order they are mentioned. Besides the
+   * full name, "@Claude" and "@Opus 5.5" work for "Claude - Opus 5.5"; a short form
+   * shared by several invitees addresses all of them. A longer name wins over a
+   * shorter one at the same place ("@Claude - Opus 5.5 (2)" is only that invitee).
+   */
   private mentions(text: string): string[] {
     const lower = text.toLowerCase();
-    const hits: { index: number; id: string }[] = [];
+    const found: { index: number; end: number; id: string }[] = [];
     for (const p of aiParticipants(this.meeting)) {
-      const names = new Set([p.name, p.name.split(/\s+/)[0], p.name.replace(/\s+/g, '')].map((n) => n.toLowerCase()));
-      let best = -1;
-      for (const n of names) {
-        if (!n) continue;
+      for (const n of mentionAliases(p.name)) {
         let from = 0;
         while (true) {
           const i = lower.indexOf('@' + n, from);
           if (i < 0) break;
-          const next = lower.charAt(i + 1 + n.length);
-          if (!next || !/[\p{L}\p{N}_]/u.test(next)) {
-            if (best < 0 || i < best) best = i;
-            break;
-          }
+          const end = i + 1 + n.length;
+          const next = lower.charAt(end);
+          if (!next || !/[\p{L}\p{N}_]/u.test(next)) found.push({ index: i, end, id: p.id });
           from = i + 1;
         }
       }
-      if (best >= 0) hits.push({ index: best, id: p.id });
     }
-    return hits.sort((a, b) => a.index - b.index).map((h) => h.id);
+    found.sort((a, b) => a.index - b.index || b.end - a.end);
+    const taken: { index: number; end: number }[] = [];
+    const ids: string[] = [];
+    for (const f of found) {
+      const clash = taken.find((t) => f.index < t.end && t.index < f.end);
+      if (clash && !(clash.index === f.index && clash.end === f.end)) continue;
+      if (!clash) taken.push(f);
+      if (!ids.includes(f.id)) ids.push(f.id);
+    }
+    return ids;
   }
 
   /** Records a change: persist the meeting and tell listeners. */
@@ -584,4 +719,21 @@ function shuffle<T>(items: T[]): T[] {
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+}
+
+/** The ways to address an invitee with @: full name, its first word, and each side of "Brand - Model". */
+function mentionAliases(name: string): string[] {
+  const out = new Set<string>();
+  const add = (n: string) => {
+    const t = n.trim().toLowerCase();
+    if (t) out.add(t);
+  };
+  add(name);
+  add(name.replace(/\s+/g, ''));
+  add(name.split(/\s+/)[0]);
+  for (const side of name.split(/\s+-\s+/)) {
+    add(side);
+    add(side.replace(/\s*\(\d+\)$/, ''));
+  }
+  return [...out];
 }

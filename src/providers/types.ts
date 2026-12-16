@@ -1,4 +1,4 @@
-import type { ModelOption, ProviderId } from '../shared/types';
+import type { BuiltinProviderId, CustomProviderConfig, ModelOption, ProviderInfo } from '../shared/types';
 
 export interface Logger {
   info(message: string): void;
@@ -13,9 +13,10 @@ export interface TurnRequest {
   model: string;
   /** Reasoning effort; empty for the default. */
   effort: string;
+  /** Working directory: the first readable folder, or an empty room folder. */
   cwd: string;
-  /** Allow read-only tools (file reading and search) in the working directory. */
-  workspaceAccess: boolean;
+  /** Folders the invitee may open and search, read-only. Empty: no file access at all. */
+  folders: string[];
   signal: AbortSignal;
   timeoutMs: number;
   onDelta?(text: string): void;
@@ -39,19 +40,50 @@ export interface ProviderDetection {
 }
 
 export interface ProviderSettings {
-  paths: Record<ProviderId, string>;
-  extraModels: Record<ProviderId, string[]>;
+  paths: Record<BuiltinProviderId, string>;
+  extraModels: Record<BuiltinProviderId, string[]>;
   /** Run Claude turns on the Claude Code login, ignoring ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN. */
   claudeUseLogin: boolean;
   codexIsolateUserConfig: boolean;
   antigravityCleanUp: boolean;
   /** Install folders of the provider extensions, as VS Code reports them. */
-  extensionPaths: Partial<Record<ProviderId, string>>;
+  extensionPaths: Partial<Record<BuiltinProviderId, string>>;
+  /** Providers the user added. */
+  custom: CustomProviderConfig[];
+  /** Built-in providers the user removed from Dilemma. */
+  hidden: string[];
+}
+
+/** How a provider presents itself in Dilemma. */
+export type ProviderMeta = Pick<ProviderInfo, 'label' | 'vendor' | 'brand' | 'color' | 'kind' | 'fileAccess'>;
+
+export interface AuthState {
+  signedIn: boolean;
+  /** How it is signed in, without the email address. */
+  detail?: string;
+}
+
+/** Sign-in support through the provider's CLI. */
+export interface ProviderAuth {
+  status(bin: string): Promise<AuthState>;
+  /** Arguments that start an interactive sign-in (run in a terminal). */
+  loginArgs: string[];
+  logoutArgs: string[];
+  /** Environment variables to remove for these commands. */
+  dropEnv(): string[];
+}
+
+/** Removes email addresses from a status line. */
+export function withoutEmail(s: string): string {
+  return s.replace(/\s*\S+@\S+/g, '').replace(/\s+/g, ' ').trim();
 }
 
 export interface ProviderAdapter {
-  readonly id: ProviderId;
+  readonly id: string;
   readonly efforts: string[];
+  /** Set for providers the user added; built-ins take theirs from PROVIDER_META. */
+  readonly meta?: ProviderMeta;
+  readonly auth?: ProviderAuth;
   detect(): Promise<ProviderDetection>;
   listModels(binaryPath: string | undefined): Promise<ModelOption[]>;
   suggested(models: ModelOption[]): { model: string; effort: string };
