@@ -70,7 +70,6 @@ let notices: Notice[] = [];
 
 /** Files to send with your next remark, in a meeting that has started. */
 let outgoing: Attachment[] = [];
-let pastes = 0;
 
 type PopKind = 'files' | 'invitees' | 'settings' | 'providers' | 'models';
 let pop: { kind: PopKind; focus?: string } | undefined;
@@ -1525,7 +1524,7 @@ function filesPop(): HTMLElement[] {
     h('div', { class: 'pop-section' }, h('div', { class: 'mini-label' }, draft ? 'Attached' : 'With your next remark'),
       fileList.length
         ? h('div', { class: 'chip-list' }, ...fileList.map((a) => attachmentChip(a, true)))
-        : h('p', { class: 'muted small' }, 'Nothing yet. Drop files on the box below or paste them; long pasted text is attached too.'),
+        : h('p', { class: 'muted small' }, 'Nothing yet. Drop files on the box below or paste them.'),
     ),
     !draft && m.attachments.length
       ? h('div', { class: 'pop-section' }, h('div', { class: 'mini-label' }, 'Everyone already has'), h('div', { class: 'chip-list' }, ...m.attachments.map((a) => attachmentChip(a, false))))
@@ -2549,7 +2548,7 @@ function welcome(): HTMLElement {
       h('li', null, icon('users'), h('span', null, h('strong', null, 'Invitees'), ' sit in the bottom row. Click one to change its model or character; the invitees icon seats another.')),
       h('li', null, icon('sliders'), h('span', null, 'One icon per section: ', h('strong', null, 'attachments'), ', ', h('strong', null, 'invitees'), ', ', h('strong', null, 'how the meeting runs'), ' and ', h('strong', null, 'providers'), '.')),
       h('li', null, icon('slash'), h('span', null, 'Type ', h('code', null, '/'), ' for commands: ', h('code', null, '/invite codex'), ', ', h('code', null, '/rounds 4'), ', ', h('code', null, '/length brief'), ', ', h('code', null, '/help'), '.')),
-      h('li', null, icon('clip'), h('span', null, 'Drop or paste files on the box to attach them. Long pasted text becomes an attachment.')),
+      h('li', null, icon('clip'), h('span', null, 'Drop or paste files on the box to attach them.')),
     ),
   );
 }
@@ -3064,20 +3063,12 @@ function setupComposer(ta: HTMLTextAreaElement, box: HTMLElement, root: HTMLElem
     }
   });
 
+  // Pasted files are attached; pasted text, however long, goes into the box as text.
   ta.addEventListener('paste', (e) => {
     const data = e.clipboardData;
-    if (!data) return;
-    if (data.files.length) {
-      e.preventDefault();
-      void readFiles([...data.files]);
-      return;
-    }
-    const text = data.getData('text/plain');
-    if (text.length > 1500 || lineCount(text) > 20) {
-      e.preventDefault();
-      pastes += 1;
-      addAttachments([{ name: `Pasted text #${pastes}`, path: '', content: text.slice(0, MAX_ATTACHMENT_CHARS), truncated: text.length > MAX_ATTACHMENT_CHARS || undefined }]);
-    }
+    if (!data?.files.length) return;
+    e.preventDefault();
+    void readFiles([...data.files]);
   });
 
   let depth = 0;

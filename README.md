@@ -118,7 +118,7 @@ Each section of the old setup has one icon in the bottom row, which opens its wi
 
 Next to the icons, **Floor / Auto** switches between waiting for you after each round and running to the conclusion on its own.
 
-You can also drop files on the composer or paste them. Long pasted text becomes an attachment ("Pasted text #1"), as in Claude Code.
+You can also drop files on the composer or paste them. Pasted text stays text in the box, however long.
 
 ### <a name="slash-commands" href="#slash-commands"><img src="assets/icons/commands.svg" width="24" height="24" alt="" align="absmiddle" /></a> Slash commands
 
