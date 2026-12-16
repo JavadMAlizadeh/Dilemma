@@ -8,7 +8,8 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/JavadMAlizadeh/Dilemma.git"
+    "url": "https://github.com/JavadMAlizadeh/Dilemma.git",
+    "directory": "extension"
   },
   "engines": {
     "vscode": "^1.95.0"
@@ -399,7 +400,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc -p . && tsc -p webview",
     "vscode:prepublish": "node esbuild.mjs --production",
-    "package": "npm run typecheck && node scripts/readme-vsix.mjs && vsce package --no-dependencies --skip-license --readme-path out/README.md --out dist-vsix/",
+    "package": "npm run typecheck && node scripts/readme-vsix.mjs && vsce package --no-dependencies --skip-license --readme-path out/README.md --baseContentUrl https://github.com/JavadMAlizadeh/Dilemma/blob/main/extension --baseImagesUrl https://github.com/JavadMAlizadeh/Dilemma/raw/main/extension --out dist-vsix/",
     "test": "node esbuild.mjs && node out/engine-test.js",
     "smoke": "node esbuild.mjs && node out/smoke.js",
     "preview": "node esbuild.mjs && node scripts/harness.mjs"

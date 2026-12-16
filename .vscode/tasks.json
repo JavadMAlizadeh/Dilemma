@@ -5,6 +5,7 @@
       "label": "dilemma: build",
       "type": "npm",
       "script": "build",
+      "path": "extension",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": "$esbuild"
     },
@@ -12,6 +13,7 @@
       "label": "dilemma: watch",
       "type": "npm",
       "script": "watch",
+      "path": "extension",
       "isBackground": true,
       "problemMatcher": "$esbuild-watch"
     }
