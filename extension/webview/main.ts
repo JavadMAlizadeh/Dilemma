@@ -1438,6 +1438,8 @@ function renderActivity(): void {
     return;
   }
   // A concluded meeting: Export minutes and Reopen on the left, where nothing else sits once it's over.
+  // A finished round: Start the next round and Conclude now, in the same place, with a short note on the right.
+  const roundDone = roundDoneInBar();
   const concluded = meeting.status === 'concluded'
     ? h(
         'span',
@@ -1445,7 +1447,14 @@ function renderActivity(): void {
         link('Export minutes', 'Save the minutes as Markdown', () => post({ type: 'exportMinutes' })),
         link('Reopen', 'Reopen the meeting for more discussion (or just write below)', () => post({ type: 'reopen' })),
       )
-    : null;
+    : roundDone
+      ? h(
+          'span',
+          { class: 'act-actions start' },
+          link(`Start round ${meeting.round + 1}`, 'Start the next round', () => post({ type: 'continue' })),
+          link('Conclude now', 'Wrap up: closing statements, then the conclusion', () => post({ type: 'conclude' })),
+        )
+      : null;
   const analyzing = !!s && !!(s.analyzing ?? []).length;
   if (spinTimer && !analyzing) {
     clearInterval(spinTimer);
@@ -1476,8 +1485,25 @@ function renderActivity(): void {
             h('span', { class: 'act-text muted' }, 'Mapping the alignment…'),
           ),
         ]
-      : []),
+      : roundDone
+        ? [h('span', { class: 'act-hint end' }, `round ${meeting.round} done`)]
+        : []),
   );
+}
+
+/**
+ * A round is done and the meeting waits for the user (Floor mode, rounds still planned, someone unmuted).
+ * Its choices, Start round N and Conclude now, sit in the bar above the box instead of a card in the chat.
+ */
+function roundDoneInBar(): boolean {
+  const m = meeting;
+  const s = session;
+  if (!m || !s || s.running || !s.awaitingUser || m.status !== 'active' || s.queue.length) return false;
+  const last = [...m.messages].reverse().find((x) => x.kind !== 'system');
+  if (last?.kind === 'error') return false;
+  if (s.phase === 'closing' || s.phase === 'conclusion') return false;
+  if (s.plannedRoundsDone) return false;
+  return !aiList().every((p) => p.muted);
 }
 
 function link(label: string, title: string, run: () => void, disabled = false): HTMLElement {
@@ -1821,6 +1847,7 @@ function setMuted(p: Participant, muted: boolean): void {
   renderToolbar();
   renderPop();
   renderFloor();
+  renderActivity();
 }
 
 function inviteeRow(p: Participant): HTMLElement {
@@ -3295,15 +3322,8 @@ function renderFloor(): void {
         ),
       );
     } else {
-      el = h(
-        'div',
-        { class: 'floor' },
-        text('You have the floor.', `Round ${m.round} is done. Share your view, ask someone with @name, or carry on.`),
-        actions(
-          button(`Start round ${m.round + 1}`, 'play', () => post({ type: 'continue' }), { kind: 'primary', small: true }),
-          button('Conclude now', 'flag', () => post({ type: 'conclude' }), { small: true }),
-        ),
-      );
+      // A round is done: Start round N and Conclude now are in the bar above the box (roundDoneInBar).
+      el = null;
     }
   }
   const stick = isNearBottom();
