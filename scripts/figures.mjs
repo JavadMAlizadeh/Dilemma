@@ -8,45 +8,38 @@ const SANS = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helv
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 
 const C = {
-  text: '#eef3ff',
-  muted: '#9fb0d4',
-  soft: '#b9c6e4',
-  eyebrow: '#b4a3ff',
-  node: '#0f1b3d',
+  bg: '#F5F4ED',
+  ink: '#141413',
+  text: '#1F1E1D',
+  muted: '#6F6D66',
+  soft: '#3D3C38',
+  eyebrow: '#C15F3C',
+  node: '#FFFFFF',
+  line: '#A8A59B',
+  call: '#3D3C38',
+  ret: '#8C897F',
   claude: '#D97757',
   codex: '#10A37F',
   agy: '#4285F4',
   copilot: '#2BB3C0',
   ollama: '#E5A00D',
   you: '#A371F7',
-  blue: '#7aa7ff',
-  teal: '#5eead4',
-  green: '#86efac',
-  amber: '#fbbf24',
-  red: '#f87171',
+  blue: '#2F6FDB',
+  teal: '#0E8A7A',
+  green: '#2F8F55',
+  amber: '#B7791F',
+  red: '#C0392B',
 };
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const n = (v) => Math.round(v * 10) / 10;
 
-/** A whole figure: dark card, grid, glow, fonts and the shared animations. */
+/** A whole figure: a flat cream card, fonts and the shared animations. */
 function figure({ w, h, id, title, desc, defs = '', style = '', body }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="${id}t ${id}d">
 <title id="${id}t">${esc(title)}</title>
 <desc id="${id}d">${esc(desc)}</desc>
 <defs>
-  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="#070b19"/><stop offset="0.6" stop-color="#0d1535"/><stop offset="1" stop-color="#1a1f55"/>
-  </linearGradient>
-  <radialGradient id="glow" cx="0.88" cy="0.08" r="0.62">
-    <stop offset="0" stop-color="#8b5cf6" stop-opacity="0.24"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
-  </radialGradient>
-  <radialGradient id="glow2" cx="0.05" cy="1" r="0.5">
-    <stop offset="0" stop-color="#3b82f6" stop-opacity="0.14"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/>
-  </radialGradient>
-  <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-    <path d="M32 0H0V32" fill="none" stroke="#fff" stroke-opacity="0.03"/>
-  </pattern>
   <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
   ${markers()}
   ${defs}
@@ -64,11 +57,8 @@ function figure({ w, h, id, title, desc, defs = '', style = '', body }) {
     }
   </style>
 </defs>
-<rect width="${w}" height="${h}" rx="24" fill="url(#bg)"/>
-<rect width="${w}" height="${h}" rx="24" fill="url(#grid)"/>
-<rect width="${w}" height="${h}" rx="24" fill="url(#glow)"/>
-<rect width="${w}" height="${h}" rx="24" fill="url(#glow2)"/>
-<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="23.5" fill="none" stroke="#fff" stroke-opacity="0.08"/>
+<rect width="${w}" height="${h}" rx="24" fill="${C.bg}"/>
+<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="23.5" fill="none" stroke="${C.ink}" stroke-opacity="0.08"/>
 ${body}
 </svg>
 `;
@@ -77,7 +67,7 @@ ${body}
 function markers() {
   const m = (id, color) =>
     `<marker id="${id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color}"/></marker>`;
-  return [m('m-call', '#c9d6ff'), m('m-ret', '#8ea2c9'), m('m-you', C.you), m('m-done', C.green), m('m-flow', '#a9b8e0')].join('');
+  return [m('m-call', C.call), m('m-ret', C.ret), m('m-you', C.you), m('m-done', C.green), m('m-flow', C.line)].join('');
 }
 
 function header(eyebrow, title, note, w = 1280) {
@@ -105,8 +95,8 @@ function chip(x, y, label, color) {
   };
 }
 
-/** A small white dot that travels along a path during one slot of a loop. */
-function packet(path, dur, t0, t1, color = '#fff') {
+/** A small dot that travels along a path during one slot of a loop. */
+function packet(path, dur, t0, t1, color = C.ink) {
   const k = (v) => Math.min(0.999, Math.max(0, v)).toFixed(4);
   return `<g class="packet" opacity="0">
   <circle r="9" fill="${color}" opacity="0.25" filter="url(#soft)"/><circle r="4.2" fill="${color}"/>
@@ -124,17 +114,19 @@ function hero() {
   // badge
   const badge = 'VS Code extension · No API keys';
   const bw = Math.round(badge.length * 7.3 + 46);
-  body += `<rect x="72" y="62" width="${bw}" height="32" rx="16" fill="#fff" fill-opacity="0.06" stroke="#fff" stroke-opacity="0.14"/>
+  body += `<rect x="72" y="62" width="${bw}" height="32" rx="16" fill="${C.node}" stroke="${C.ink}" stroke-opacity="0.12"/>
 <circle class="breathe" cx="92" cy="78" r="4.5" fill="${C.teal}"/>
-<text class="t" x="104" y="83" font-size="12.5" font-weight="600" fill="#dbe4ff">${esc(badge)}</text>`;
+<text class="t" x="104" y="83" font-size="12.5" font-weight="600" fill="${C.soft}">${esc(badge)}</text>`;
   // logo tile and wordmark
-  body += `<rect x="76" y="122" width="96" height="96" rx="24" fill="#8b5cf6" opacity="0.45" filter="url(#tileShadow)"/>
-<rect x="72" y="114" width="96" height="96" rx="24" fill="url(#tile)"/>
-<rect x="72.5" y="114.5" width="95" height="95" rx="23.5" fill="none" stroke="#fff" stroke-opacity="0.6"/>
-${mark(88, 130, 64, '#1d1c4a')}
-<text class="t" x="190" y="194" font-size="86" font-weight="800" letter-spacing="-2.8" fill="url(#word)">Dilemma</text>
-<text class="t" x="72" y="258" font-size="22" font-weight="600" fill="#dbe4ff">Put a hard question to a room of AI models —</text>
-<text class="t" x="72" y="288" font-size="22" font-weight="600" fill="#dbe4ff">they argue it out and leave you with a decision.</text>`;
+  // the app icon (media/logo.png): a white mark on black, at the icon's proportions
+  const tile = 96;
+  const markSize = (tile * 440) / 920;
+  const inset = (tile * 239.5) / 920;
+  body += `<rect x="72" y="114" width="${tile}" height="${tile}" rx="24" fill="#0A0A0A"/>
+${mark(n(72 + inset), n(114 + inset), n(markSize), '#FFFFFF')}
+<text class="t" x="190" y="194" font-size="86" font-weight="800" letter-spacing="-2.8" fill="${C.text}">Dilemma</text>
+<text class="t" x="72" y="258" font-size="22" font-weight="600" fill="${C.soft}">Put a hard question to a room of AI models —</text>
+<text class="t" x="72" y="288" font-size="22" font-weight="600" fill="${C.soft}">they argue it out and leave you with a decision.</text>`;
   let x = 72;
   for (const [label, color] of [
     ['Round-table meetings', C.blue],
@@ -161,8 +153,8 @@ ${mark(88, 130, 64, '#1d1c4a')}
   ];
   const slot = 2.2;
   const period = slot * seats.length;
-  body += `<circle class="spin" cx="${cx}" cy="${cy}" r="186" fill="none" stroke="#fff" stroke-opacity="0.09" stroke-dasharray="2 10"/>
-<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#fff" stroke-opacity="0.07"/>`;
+  body += `<circle class="spin" cx="${cx}" cy="${cy}" r="186" fill="none" stroke="${C.ink}" stroke-opacity="0.16" stroke-dasharray="2 10"/>
+<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${C.ink}" stroke-opacity="0.08"/>`;
   seats.forEach((s, i) => {
     const r = (s.a * Math.PI) / 180;
     s.x = cx + R * Math.cos(r);
@@ -170,11 +162,11 @@ ${mark(88, 130, 64, '#1d1c4a')}
     const ex = cx + 78 * Math.cos(r);
     const ey = cy + 78 * Math.sin(r);
     s.spoke = `M${n(s.x - 26 * Math.cos(r))},${n(s.y - 26 * Math.sin(r))} L${n(ex)},${n(ey)}`;
-    body += `<path d="${s.spoke}" stroke="#fff" stroke-opacity="0.1" stroke-width="1.2"/>`;
+    body += `<path d="${s.spoke}" stroke="${C.ink}" stroke-opacity="0.12" stroke-width="1.2"/>`;
   });
   // the table top
-  body += `<circle cx="${cx}" cy="${cy}" r="76" fill="url(#table)" stroke="#fff" stroke-opacity="0.16"/>
-<circle cx="${cx}" cy="${cy}" r="76" fill="none" stroke="#b4a3ff" stroke-opacity="0.35" class="breathe"/>
+  body += `<circle cx="${cx}" cy="${cy}" r="76" fill="${C.node}" stroke="${C.ink}" stroke-opacity="0.14"/>
+<circle cx="${cx}" cy="${cy}" r="76" fill="none" stroke="${C.eyebrow}" stroke-opacity="0.45" class="breathe"/>
 <text class="m" x="${cx}" y="${cy - 18}" text-anchor="middle" font-size="10" letter-spacing="1.8" fill="${C.eyebrow}">THE DILEMMA</text>
 <text class="t" x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="14.5" font-weight="700" fill="${C.text}">Ship now, or</text>
 <text class="t" x="${cx}" y="${cy + 23}" text-anchor="middle" font-size="14.5" font-weight="700" fill="${C.text}">rewrite first?</text>
@@ -202,10 +194,6 @@ ${mark(88, 130, 64, '#1d1c4a')}
     id: 'hero',
     title: 'Dilemma',
     desc: 'Dilemma: put a hard question to a room of AI models from Claude Code, Codex, Antigravity, Copilot and open models such as Qwen running on your own computer; they argue it out round by round, with you at the table, and leave you with a decision.',
-    defs: `<linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cbbcff"/></linearGradient>
-  <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ebe6ff"/></linearGradient>
-  <radialGradient id="table" cx="0.5" cy="0.35" r="0.7"><stop offset="0" stop-color="#22265e"/><stop offset="1" stop-color="#11163a"/></radialGradient>
-  <filter id="tileShadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter>`,
     style: `.spin { animation: spin 40s linear infinite; transform-origin: ${cx}px ${cy}px; }
     @keyframes spin { to { transform: rotate(360deg); } }
     .turn { opacity: 0; animation: turn ${period}s linear infinite; }
@@ -255,19 +243,19 @@ function meetingFlow() {
   const cy = (r) => rows[r] + ch / 2;
   const right = (c) => cols[c] + cw;
   for (let c = 0; c < 3; c++) {
-    body += `<path d="M${right(c) + 4},${cy(0)} L${cols[c + 1] - 6},${cy(0)}" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/>`;
-    body += `<path d="M${cols[3 - c] - 4},${cy(1)} L${right(2 - c) + 6},${cy(1)}" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/>`;
+    body += `<path d="M${right(c) + 4},${cy(0)} L${cols[c + 1] - 6},${cy(0)}" stroke="${C.line}" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/>`;
+    body += `<path d="M${cols[3 - c] - 4},${cy(1)} L${right(2 - c) + 6},${cy(1)}" stroke="${C.line}" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/>`;
   }
   for (let c = 0; c < 2; c++) {
-    body += `<path d="M${right(c) + 4},${cy(2)} L${cols[c + 1] - 6},${cy(2)}" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/>`;
+    body += `<path d="M${right(c) + 4},${cy(2)} L${cols[c + 1] - 6},${cy(2)}" stroke="${C.line}" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/>`;
   }
-  body += `<path d="M${right(3)},${cy(0)} C${right(3) + 46},${cy(0)} ${right(3) + 46},${cy(1)} ${right(3) + 6},${cy(1)}" stroke="#a9b8e0" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/>
+  body += `<path d="M${right(3)},${cy(0)} C${right(3) + 46},${cy(0)} ${right(3) + 46},${cy(1)} ${right(3) + 6},${cy(1)}" stroke="${C.line}" stroke-width="1.6" class="flow" marker-end="url(#m-flow)" fill="none"/>
 <path d="M${cols[0]},${cy(1)} C${cols[0] - 46},${cy(1)} ${cols[0] - 46},${cy(2)} ${cols[0] - 6},${cy(2)}" stroke="${C.green}" stroke-opacity="0.8" stroke-width="1.6" class="flow" marker-end="url(#m-done)" fill="none"/>
 <text class="t" x="${cols[0] - 22}" y="${n((cy(1) + cy(2)) / 2 + 4)}" text-anchor="middle" font-size="11" font-weight="700" fill="${C.green}" transform="rotate(-90 ${cols[0] - 22} ${n((cy(1) + cy(2)) / 2)})">no</text>`;
   // the loop back to the next round, under row 2
   const ly = rows[1] + ch + 26;
   body += `<path d="M${cols[0] + cw / 2},${rows[1] + ch + 4} L${cols[0] + cw / 2},${ly} L${cols[3] + cw / 2},${ly} L${cols[3] + cw / 2},${rows[1] + ch + 8}" stroke="${C.blue}" stroke-opacity="0.8" stroke-width="1.6" class="flow" marker-end="url(#m-call)" fill="none"/>
-<rect x="${(cols[1] + cols[2] + cw) / 2 - 62}" y="${ly - 11}" width="124" height="22" rx="11" fill="#11183d" stroke="${C.blue}" stroke-opacity="0.5"/>
+<rect x="${(cols[1] + cols[2] + cw) / 2 - 62}" y="${ly - 11}" width="124" height="22" rx="11" fill="${C.bg}" stroke="${C.blue}" stroke-opacity="0.5"/>
 <text class="t" x="${(cols[1] + cols[2] + cw) / 2}" y="${ly + 4}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${C.blue}">yes · next round</text>`;
 
   const period = cards.length * 1.2;
@@ -277,7 +265,7 @@ function meetingFlow() {
     const color = phase[r].color;
     body += `<g>
   <rect class="anim hl" style="animation-delay:${(i * 1.2).toFixed(1)}s" x="${x - 2}" y="${y - 2}" width="${cw + 4}" height="${ch + 4}" rx="14" fill="none" stroke="${color}" stroke-width="3" filter="url(#soft)"/>
-  <rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="12" fill="${C.node}" stroke="#fff" stroke-opacity="0.14"/>
+  <rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="12" fill="${C.node}" stroke="${C.ink}" stroke-opacity="0.12"/>
   <rect x="${x}" y="${y + 14}" width="3.5" height="${ch - 28}" rx="1.75" fill="${color}"/>
   <text class="t" x="${x + 18}" y="${y + 27}" font-size="15" font-weight="700" fill="${C.text}">${esc(title)}</text>
   <text class="m" x="${x + cw - 16}" y="${y + 26}" text-anchor="end" font-size="11" fill="${C.muted}">${String(i + 1).padStart(2, '0')}</text>
@@ -289,12 +277,12 @@ function meetingFlow() {
   const bx = cols[3];
   const by = rows[2];
   const items = ['Invitees read, never write', 'Your own sign-ins, no API keys', 'Every turn rereads the record', 'Writing again reopens it', 'Minutes export to Markdown'];
-  body += `<rect x="${bx}" y="${by}" width="${cw}" height="${32 + items.length * 24 + 14}" rx="12" fill="#fff" fill-opacity="0.035" stroke="#fff" stroke-opacity="0.12"/>
+  body += `<rect x="${bx}" y="${by}" width="${cw}" height="${32 + items.length * 24 + 14}" rx="12" fill="${C.node}" fill-opacity="0.6" stroke="${C.ink}" stroke-opacity="0.12"/>
 <text class="m" x="${bx + 18}" y="${by + 26}" font-size="11" letter-spacing="1.6" fill="${C.teal}">IN EVERY MEETING</text>`;
   items.forEach((t, i) => {
     const y = by + 52 + i * 24;
     body += `<path d="M${bx + 18},${y - 4} l4,4 l8,-9" stroke="${C.green}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text class="t" x="${bx + 40}" y="${y}" font-size="12.5" fill="#dbe4ff">${esc(t)}</text>`;
+<text class="t" x="${bx + 40}" y="${y}" font-size="12.5" fill="${C.soft}">${esc(t)}</text>`;
   });
 
   return figure({
@@ -316,7 +304,7 @@ function turn() {
   const h = 770;
   const lanes = [
     { x: 130, name: 'You', sub: 'host', color: C.you },
-    { x: 380, name: 'Dilemma view', sub: 'chat · composer', color: '#e5e7eb' },
+    { x: 380, name: 'Dilemma view', sub: 'chat · composer', color: C.line },
     { x: 630, name: 'Meeting engine', sub: 'session.ts', color: C.blue },
     { x: 880, name: 'Agent CLI or Ollama', sub: 'agent CLIs · ollama', color: C.claude },
     { x: 1130, name: 'The model', sub: 'your plan · or local', color: C.green },
@@ -324,20 +312,20 @@ function turn() {
   const L = Object.fromEntries(lanes.map((l, i) => [i, l.x]));
   let body = header('ONE TURN', 'How an invitee answers', 'The moving packet follows one turn, then the map after the round.');
   // alt box for the round's end
-  body += `<rect x="44" y="566" width="1192" height="172" rx="14" fill="#fff" fill-opacity="0.018" stroke="#fff" stroke-opacity="0.12"/>
-<path d="M44,580 a14,14 0 0 1 14,-14 h70 l0,22 l-14,14 h-70 z" fill="#1b2350"/>
+  body += `<rect x="44" y="566" width="1192" height="172" rx="14" fill="${C.node}" fill-opacity="0.45" stroke="${C.ink}" stroke-opacity="0.12"/>
+<path d="M44,580 a14,14 0 0 1 14,-14 h70 l0,22 l-14,14 h-70 z" fill="#E8E5DA"/>
 <text class="m" x="58" y="585" font-size="11" font-weight="700" fill="${C.text}">opt</text>
 <text class="m" x="140" y="585" font-size="11" fill="${C.teal}">[the round ends]</text>`;
   // lifelines and heads
   for (const l of lanes) {
-    body += `<line x1="${l.x}" y1="168" x2="${l.x}" y2="752" stroke="#fff" stroke-opacity="0.16" stroke-dasharray="3 6"/>
+    body += `<line x1="${l.x}" y1="168" x2="${l.x}" y2="752" stroke="${C.ink}" stroke-opacity="0.2" stroke-dasharray="3 6"/>
 <rect x="${l.x - 92}" y="112" width="184" height="56" rx="12" fill="${C.node}" stroke="${l.color}" stroke-opacity="0.55"/>
 <rect x="${l.x - 76}" y="166" width="152" height="2.5" rx="1.25" fill="${l.color}"/>
 <text class="t" x="${l.x}" y="137" text-anchor="middle" font-size="14.5" font-weight="650" fill="${C.text}">${esc(l.name)}</text>
 <text class="m" x="${l.x}" y="155" text-anchor="middle" font-size="10.5" fill="${C.muted}">${esc(l.sub)}</text>`;
   }
   // activations
-  const act = (lane, y1, y2) => `<rect x="${L[lane] - 6}" y="${y1}" width="12" height="${y2 - y1}" rx="3" fill="#1e2b5c" stroke="#7aa7ff" stroke-opacity="0.35"/>`;
+  const act = (lane, y1, y2) => `<rect x="${L[lane] - 6}" y="${y1}" width="12" height="${y2 - y1}" rx="3" fill="#E6EDFA" stroke="${C.blue}" stroke-opacity="0.45"/>`;
   body += act(1, 198, 548) + act(2, 246, 720) + act(3, 336, 506) + act(4, 392, 470) + act(3, 610, 670);
 
   const msgs = [
@@ -359,16 +347,16 @@ function turn() {
     const num = i + 1;
     if (m.self !== undefined) {
       const x = L[m.self] + 14;
-      body += `<rect x="${x}" y="${m.y - 14}" width="196" height="26" rx="8" fill="#16204a" stroke="#7aa7ff" stroke-opacity="0.35"/>
-<circle cx="${x + 15}" cy="${m.y - 1}" r="9" fill="#0f1b3d" stroke="#c9d6ff" stroke-width="1.2"/>
-<text class="t" x="${x + 15}" y="${m.y + 2.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#c9d6ff">${num}</text>
+      body += `<rect x="${x}" y="${m.y - 14}" width="196" height="26" rx="8" fill="#EEF2FA" stroke="${C.blue}" stroke-opacity="0.45"/>
+<circle cx="${x + 15}" cy="${m.y - 1}" r="9" fill="${C.node}" stroke="${C.call}" stroke-width="1.2"/>
+<text class="t" x="${x + 15}" y="${m.y + 2.5}" text-anchor="middle" font-size="10" font-weight="700" fill="${C.call}">${num}</text>
 <text class="m" x="${x + 30}" y="${m.y + 3}" font-size="11" fill="${C.soft}">${esc(m.label)}</text>`;
       return;
     }
     const dir = L[m.b] > L[m.a] ? 1 : -1;
     const x1 = L[m.a] + dir * 6;
     const x2 = L[m.b] - dir * 8;
-    const color = m.kind === 'you' ? C.you : m.kind === 'done' ? C.green : m.ret ? '#8ea2c9' : '#c9d6ff';
+    const color = m.kind === 'you' ? C.you : m.kind === 'done' ? C.green : m.ret ? C.ret : C.call;
     const marker = m.kind === 'you' ? 'm-you' : m.kind === 'done' ? 'm-done' : m.ret ? 'm-ret' : 'm-call';
     body += `<line x1="${x1}" y1="${m.y}" x2="${x2}" y2="${m.y}" stroke="${color}" stroke-width="${m.kind === 'done' ? 2.4 : 1.6}" ${m.ret ? 'stroke-dasharray="6 5"' : ''} marker-end="url(#${marker})"/>`;
     const mid = (x1 + x2) / 2;
@@ -376,12 +364,12 @@ function turn() {
       body += `<text class="t" x="${mid}" y="${m.y - 22}" text-anchor="middle" font-size="12.5" font-weight="600" fill="${m.kind === 'done' ? C.green : C.text}">${esc(m.label)}</text>
 <text class="m" x="${mid}" y="${m.y - 8}" text-anchor="middle" font-size="10.5" fill="${C.muted}">${esc(m.sub)}</text>`;
     } else {
-      body += `<text class="t" x="${mid}" y="${m.y - 9}" text-anchor="middle" font-size="12.5" font-weight="${m.ret ? 500 : 600}" fill="${m.kind === 'done' ? C.green : m.kind === 'you' ? '#dccbff' : m.ret ? C.soft : C.text}">${esc(m.label)}</text>`;
+      body += `<text class="t" x="${mid}" y="${m.y - 9}" text-anchor="middle" font-size="12.5" font-weight="${m.ret ? 500 : 600}" fill="${m.kind === 'done' ? C.green : m.kind === 'you' ? '#7C4DD6' : m.ret ? C.soft : C.text}">${esc(m.label)}</text>`;
     }
     const nx = x1 + dir * 14;
-    body += `<circle cx="${nx}" cy="${m.y}" r="9" fill="#0f1b3d" stroke="${color}" stroke-width="1.2"/>
+    body += `<circle cx="${nx}" cy="${m.y}" r="9" fill="${C.node}" stroke="${color}" stroke-width="1.2"/>
 <text class="t" x="${nx}" y="${m.y + 3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="${color}">${num}</text>`;
-    body += packet(`M${x1},${m.y} L${x2},${m.y}`, period, (i * slot) / period, ((i + 0.85) * slot) / period, m.kind === 'done' ? C.green : '#fff');
+    body += packet(`M${x1},${m.y} L${x2},${m.y}`, period, (i * slot) / period, ((i + 0.85) * slot) / period, m.kind === 'done' ? C.green : C.ink);
   });
 
   return figure({
@@ -423,12 +411,12 @@ function alignment() {
   const pw = 760;
   const bandH = 104;
   const panelH = 56 + bandH * 4 + 6;
-  body += `<rect x="${px}" y="${py}" width="${pw}" height="${panelH}" rx="14" fill="#fff" fill-opacity="0.025" stroke="#fff" stroke-opacity="0.1"/>
+  body += `<rect x="${px}" y="${py}" width="${pw}" height="${panelH}" rx="14" fill="${C.node}" fill-opacity="0.6" stroke="${C.ink}" stroke-opacity="0.1"/>
 <text class="m" x="${px + 20}" y="${py + 28}" font-size="11" letter-spacing="1.6" fill="${C.muted}">POSITIONS</text>`;
   stages.forEach((s, i) => {
     const x = px + 300 + i * 112;
-    body += `<g><rect x="${x}" y="${py + 12}" width="100" height="26" rx="13" fill="#fff" fill-opacity="0.04" stroke="#fff" stroke-opacity="0.12"/>
-<rect class="anim stage" style="animation-delay:${(i * step).toFixed(1)}s" x="${x}" y="${py + 12}" width="100" height="26" rx="13" fill="${C.eyebrow}" fill-opacity="0.22" stroke="${C.eyebrow}"/>
+    body += `<g><rect x="${x}" y="${py + 12}" width="100" height="26" rx="13" fill="${C.node}" stroke="${C.ink}" stroke-opacity="0.12"/>
+<rect class="anim stage" style="animation-delay:${(i * step).toFixed(1)}s" x="${x}" y="${py + 12}" width="100" height="26" rx="13" fill="${C.eyebrow}" fill-opacity="0.16" stroke="${C.eyebrow}"/>
 <text class="t" x="${x + 50}" y="${py + 29.5}" text-anchor="middle" font-size="12" font-weight="600" fill="${C.text}">${s}</text></g>`;
   });
   const bandY = (g) => py + 56 + g * bandH;
@@ -441,7 +429,7 @@ ${g.label.includes(', ') ? `<text class="t" x="${px + 34}" y="${y + 60}" font-si
   });
   // no-position shelf
   const shelfY = py + 56 + 3 * bandH;
-  body += `<rect x="${px + 16}" y="${shelfY}" width="${pw - 32}" height="${bandH - 10}" rx="10" fill="none" stroke="#fff" stroke-opacity="0.14" stroke-dasharray="4 6"/>
+  body += `<rect x="${px + 16}" y="${shelfY}" width="${pw - 32}" height="${bandH - 10}" rx="10" fill="none" stroke="${C.ink}" stroke-opacity="0.18" stroke-dasharray="4 6"/>
 <text class="m" x="${px + 34}" y="${shelfY + 40}" font-size="11.5" fill="${C.muted}">no position yet</text>`;
   const colX = (j) => px + 330 + j * 104;
   const css = [];
@@ -462,7 +450,7 @@ ${g.label.includes(', ') ? `<text class="t" x="${px + 34}" y="${y + 60}" font-si
     css.push(`.mv${j} { animation: mv${j} ${period.toFixed(1)}s ease-in-out infinite; } @keyframes mv${j} { ${frames.join(' ')} }`);
     body += `<g class="anim mv${j}">
   <circle cx="${x}" cy="${y0}" r="19" fill="${m.color}"/>
-  <circle cx="${x}" cy="${y0}" r="19" fill="none" stroke="#fff" stroke-opacity="0.4"/>
+  <circle cx="${x}" cy="${y0}" r="19" fill="none" stroke="${C.node}" stroke-opacity="0.6"/>
   <text class="t" x="${x}" y="${y0 + 4}" text-anchor="middle" font-size="${m.ini.length > 2 ? 10 : 11.5}" font-weight="700" fill="#fff">${m.ini}</text>
   <text class="t" x="${x}" y="${y0 + 34}" text-anchor="middle" font-size="11" fill="${C.soft}">${esc(m.name)}</text>
 </g>`;
@@ -471,7 +459,7 @@ ${g.label.includes(', ') ? `<text class="t" x="${px + 34}" y="${y + 60}" font-si
   // right panel: consensus over the rounds
   const cx0 = 840;
   const cw = 396;
-  body += `<rect x="${cx0}" y="${py}" width="${cw}" height="${panelH}" rx="14" fill="#fff" fill-opacity="0.025" stroke="#fff" stroke-opacity="0.1"/>
+  body += `<rect x="${cx0}" y="${py}" width="${cw}" height="${panelH}" rx="14" fill="${C.node}" fill-opacity="0.6" stroke="${C.ink}" stroke-opacity="0.1"/>
 <text class="m" x="${cx0 + 20}" y="${py + 28}" font-size="11" letter-spacing="1.6" fill="${C.muted}">CONSENSUS</text>
 <text class="t" x="${cx0 + 20}" y="${py + 48}" font-size="11.5" fill="${C.muted}">mean agreement between every pair, 0–100</text>`;
   const gx = cx0 + 46;
@@ -481,7 +469,7 @@ ${g.label.includes(', ') ? `<text class="t" x="${px + 34}" y="${y + 60}" font-si
   const X = (i) => gx + (i * gw) / (stages.length - 1);
   const Y = (v) => gy + gh - (v / 100) * gh;
   for (const v of [0, 50, 100]) {
-    body += `<line x1="${gx}" y1="${Y(v)}" x2="${gx + gw}" y2="${Y(v)}" stroke="#fff" stroke-opacity="${v ? 0.08 : 0.22}"/>
+    body += `<line x1="${gx}" y1="${Y(v)}" x2="${gx + gw}" y2="${Y(v)}" stroke="${C.ink}" stroke-opacity="${v ? 0.08 : 0.25}"/>
 <text class="m" x="${gx - 10}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="${C.muted}">${v}</text>`;
   }
   stages.forEach((s, i) => {
@@ -501,11 +489,11 @@ ${g.label.includes(', ') ? `<text class="t" x="${px + 34}" y="${y + 60}" font-si
   });
   dashFrames.push(`${pct(period - 0.4)}% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: ${n(len)}; }`);
   css.push(`.grow { stroke-dasharray: ${n(len)}; animation: grow ${period.toFixed(1)}s ease-in-out infinite; } @keyframes grow { ${dashFrames.join(' ')} }`);
-  body += `<path d="${line}" fill="none" stroke="#338ced" stroke-opacity="0.18" stroke-width="2.5"/>
-<path class="anim grow" d="${line}" fill="none" stroke="#5aa2ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  body += `<path d="${line}" fill="none" stroke="${C.blue}" stroke-opacity="0.18" stroke-width="2.5"/>
+<path class="anim grow" d="${line}" fill="none" stroke="${C.blue}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
   pts.forEach(([x, y], i) => {
     css.push(`.pt${i} { opacity: 0; animation: pt${i} ${period.toFixed(1)}s linear infinite; } @keyframes pt${i} { 0% { opacity: 0; } ${pct(i * step + 0.8)}% { opacity: 0; } ${pct(i * step + 1)}% { opacity: 1; } ${pct(period - 0.4)}% { opacity: 1; } 100% { opacity: 0; } }`);
-    body += `<g class="anim pt${i}"><circle cx="${n(x)}" cy="${n(y)}" r="5.5" fill="#5aa2ff" stroke="#0d1535" stroke-width="2"/>
+    body += `<g class="anim pt${i}"><circle cx="${n(x)}" cy="${n(y)}" r="5.5" fill="${C.blue}" stroke="${C.node}" stroke-width="2"/>
 <text class="t" x="${n(x)}" y="${n(y - 13)}" text-anchor="middle" font-size="13" font-weight="700" fill="${C.text}">${consensus[i]}</text></g>`;
   });
   // the static story underneath, for reduced motion and as a caption
@@ -541,24 +529,24 @@ function architecture() {
     return s + '</g>';
   };
   // VS Code frame
-  body += `<rect x="44" y="118" width="776" height="488" rx="16" fill="#fff" fill-opacity="0.02" stroke="#fff" stroke-opacity="0.14"/>
+  body += `<rect x="44" y="118" width="776" height="488" rx="16" fill="${C.node}" fill-opacity="0.35" stroke="${C.ink}" stroke-opacity="0.14"/>
 <text class="m" x="64" y="142" font-size="11" letter-spacing="1.6" fill="${C.blue}">VS CODE</text>`;
   body += box(66, 160, 330, 160, 'Dilemma view', 'webview', ['one chat · the composer', 'model chips · / commands', 'files · invitees · settings', 'alignment cards in the chat'], C.you);
   body += box(468, 160, 330, 160, 'Extension host', 'session.ts', ['rounds · queue · @mentions', 'pause · stop · retry · conclude', 'prompts · alignment analyst', 'provider registry · sign-in'], C.blue);
   // messages between them
-  body += `<path d="M400,214 L462,214" stroke="#c9d6ff" stroke-width="1.6" class="flow" marker-end="url(#m-call)"/>
-<path d="M466,270 L404,270" stroke="#8ea2c9" stroke-width="1.6" class="flow" marker-end="url(#m-ret)"/>
+  body += `<path d="M400,214 L462,214" stroke="${C.call}" stroke-width="1.6" class="flow" marker-end="url(#m-call)"/>
+<path d="M466,270 L404,270" stroke="${C.ret}" stroke-width="1.6" class="flow" marker-end="url(#m-ret)"/>
 <text class="m" x="432" y="204" text-anchor="middle" font-size="10" fill="${C.soft}">remarks</text>
 <text class="m" x="432" y="290" text-anchor="middle" font-size="10" fill="${C.soft}">live text</text>`;
   body += box(66, 360, 230, 112, 'Meetings', 'JSON', ['globalStorage/meetings', 'minutes → Markdown'], C.amber);
   body += box(316, 360, 230, 112, 'Shared folders', 'read-only', ['added folders', 'or the workspace'], C.teal);
   body += box(566, 360, 232, 112, 'VS Code models', 'LM API', ['GitHub Copilot and more', 'read-only file tools'], C.copilot);
-  body += `<path d="M633,324 L633,354" stroke="#a9b8e0" stroke-width="1.4" class="flow" marker-end="url(#m-flow)"/>
-<path d="M560,320 C560,340 181,330 181,354" stroke="#a9b8e0" stroke-width="1.4" fill="none" class="flow" marker-end="url(#m-flow)"/>`;
-  body += `<rect x="66" y="500" width="732" height="84" rx="12" fill="#fff" fill-opacity="0.03" stroke="#fff" stroke-opacity="0.1" stroke-dasharray="4 6"/>
+  body += `<path d="M633,324 L633,354" stroke="${C.line}" stroke-width="1.4" class="flow" marker-end="url(#m-flow)"/>
+<path d="M560,320 C560,340 181,330 181,354" stroke="${C.line}" stroke-width="1.4" fill="none" class="flow" marker-end="url(#m-flow)"/>`;
+  body += `<rect x="66" y="500" width="732" height="84" rx="12" fill="${C.node}" fill-opacity="0.5" stroke="${C.ink}" stroke-opacity="0.16" stroke-dasharray="4 6"/>
 <text class="m" x="86" y="526" font-size="11" letter-spacing="1.4" fill="${C.green}">EVERY TURN</text>
-<text class="t" x="86" y="550" font-size="12.5" fill="#dbe4ff">is stateless: the invitee rereads the dilemma, the files and the transcript,</text>
-<text class="t" x="86" y="569" font-size="12.5" fill="#dbe4ff">so everyone argues from the same record. Invitees talk; they never act.</text>`;
+<text class="t" x="86" y="550" font-size="12.5" fill="${C.soft}">is stateless: the invitee rereads the dilemma, the files and the transcript,</text>
+<text class="t" x="86" y="569" font-size="12.5" fill="${C.soft}">so everyone argues from the same record. Invitees talk; they never act.</text>`;
 
   // where turns run: agent CLIs, and Ollama on this computer
   const clis = [
@@ -576,9 +564,9 @@ function architecture() {
     body += `<path d="${path}" stroke="${color}" stroke-opacity="0.75" stroke-width="1.5" fill="none" class="flow" marker-end="url(#m-flow)"/>`;
     body += packet(path, 7, (i * 1.4) / 7, (i * 1.4 + 1) / 7, color);
   });
-  body += `<rect x="864" y="510" width="372" height="74" rx="12" fill="${C.green}" fill-opacity="0.06" stroke="${C.green}" stroke-opacity="0.4"/>
+  body += `<rect x="864" y="510" width="372" height="74" rx="12" fill="${C.green}" fill-opacity="0.07" stroke="${C.green}" stroke-opacity="0.4"/>
 <text class="m" x="884" y="534" font-size="11" letter-spacing="1.4" fill="${C.green}">YOUR ACCOUNTS</text>
-<text class="t" x="884" y="556" font-size="12.5" fill="#dbe4ff">Claude · ChatGPT · Google · GitHub</text>
+<text class="t" x="884" y="556" font-size="12.5" fill="${C.soft}">Claude · ChatGPT · Google · GitHub</text>
 <text class="t" x="884" y="574" font-size="12" fill="${C.muted}">your existing sign-in · no API keys</text>
 <path d="M1050,500 L1050,506" stroke="${C.green}" stroke-width="1.5" class="flow" marker-end="url(#m-done)"/>`;
 
@@ -609,30 +597,24 @@ const GLYPHS = {
   models: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M10 2.5v3.5M14 2.5v3.5M10 18v3.5M14 18v3.5M2.5 10H6M2.5 14H6M18 10h3.5M18 14h3.5"/>',
 };
 const TILE = {
-  requirements: ['#34d399', '#059669'],
-  install: ['#60a5fa', '#2563eb'],
-  meeting: ['#c4a5ff', '#7c3aed'],
-  commands: ['#818cf8', '#4f46e5'],
-  room: ['#60a5fa', '#2563eb'],
-  alignment: ['#2dd4bf', '#0d9488'],
-  architecture: ['#818cf8', '#4f46e5'],
-  settings: ['#a78bfa', '#7c3aed'],
-  troubleshooting: ['#fb7185', '#e11d48'],
-  development: ['#fbbf24', '#d97706'],
-  providers: ['#f0a37f', '#c2410c'],
-  models: ['#fcd34d', '#d97706'],
+  requirements: '#059669',
+  install: '#2563eb',
+  meeting: '#7c3aed',
+  commands: '#4f46e5',
+  room: '#2563eb',
+  alignment: '#0d9488',
+  architecture: '#4f46e5',
+  settings: '#7c3aed',
+  troubleshooting: '#e11d48',
+  development: '#d97706',
+  providers: '#c2410c',
+  models: '#d97706',
 };
 
 function iconTile(name) {
-  const [a, b] = TILE[name];
+  const color = TILE[name];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" role="img" aria-label="${name}">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>
-    <linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
-  </defs>
-  <rect width="40" height="40" rx="11" fill="url(#g)"/>
-  <rect width="40" height="40" rx="11" fill="url(#h)"/>
-  <rect x=".5" y=".5" width="39" height="39" rx="10.5" fill="none" stroke="#fff" stroke-opacity=".22"/>
+  <rect width="40" height="40" rx="11" fill="${color}"/>
   <g transform="translate(8.96 8.96) scale(0.92)" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">${GLYPHS[name]}</g>
 </svg>
 `;
