@@ -58,6 +58,38 @@ export function knownGroups(m: Meeting, before?: string): AlignmentGroup[] {
   return [...seen.values()];
 }
 
+/**
+ * The shape of an analysis, as a JSON Schema, for models that can be held to one.
+ * Names are limited to the participants', so small models can't misspell them.
+ */
+export function alignmentSchema(m: Meeting, stage: string): object {
+  const name = { type: 'string', enum: m.participants.map((p) => p.name) };
+  const score = { type: 'number', minimum: 0, maximum: 100 };
+  const properties: Record<string, object> = {
+    groups: {
+      type: 'array',
+      items: { type: 'object', properties: { key: { type: 'string' }, label: { type: 'string' } }, required: ['key', 'label'] },
+    },
+    positions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { name, group: { type: ['string', 'null'] }, stance: { type: 'string' }, confidence: { type: ['number', 'null'], minimum: 0, maximum: 100 } },
+        required: ['name', 'group', 'stance', 'confidence'],
+      },
+    },
+    agreement: {
+      type: 'array',
+      items: { type: 'object', properties: { a: name, b: name, score }, required: ['a', 'b', 'score'] },
+    },
+  };
+  if (stage === 'final') {
+    properties.decision = { type: 'array', items: { type: 'object', properties: { name, score }, required: ['name', 'score'] } };
+  }
+  properties.summary = { type: 'string' };
+  return { type: 'object', properties, required: Object.keys(properties) };
+}
+
 export const ANALYST_SYSTEM_PROMPT = [
   'You are a neutral meeting analyst.',
   'You read the transcript of a meeting and map where each participant stands on the question.',

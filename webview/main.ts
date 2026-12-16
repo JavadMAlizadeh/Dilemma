@@ -4,9 +4,15 @@
 // how the meeting runs, providers) opens that section's window. Slash commands
 // do the same from the keyboard.
 
+import { fitOf, formatBytes, formatCount, memoryNeeded, parsePullName, type Fit } from '../src/shared/models';
 import { LENGTH_WORDS, PARTICIPANT_COLORS } from '../src/shared/presets';
 import type {
   Attachment,
+  CatalogModel,
+  CatalogSource,
+  CatalogVariant,
+  LocalModel,
+  ModelsState,
   HostToWebview,
   Meeting,
   MeetingMessage,
@@ -66,10 +72,31 @@ let notices: Notice[] = [];
 let outgoing: Attachment[] = [];
 let pastes = 0;
 
-type PopKind = 'files' | 'invitees' | 'settings' | 'providers';
+type PopKind = 'files' | 'invitees' | 'settings' | 'providers' | 'models';
 let pop: { kind: PopKind; focus?: string } | undefined;
 /** The invitee whose details are open in the Invitees window. */
 let expanded: string | undefined;
+
+/** Open models: Ollama's state, the catalogs as last searched, and the variants looked up. */
+let models: ModelsState | undefined;
+type ModelTab = 'installed' | CatalogSource;
+let modelTab: ModelTab = 'installed';
+interface CatalogView {
+  query: string;
+  /** The query whose answer is awaited or shown. */
+  sent?: string;
+  loading: boolean;
+  items?: CatalogModel[];
+  error?: string;
+}
+const catalogs: Record<CatalogSource, CatalogView> = { library: { query: '', loading: false }, hf: { query: '', loading: false } };
+const variantsOf = new Map<string, { loading: boolean; items?: CatalogVariant[]; note?: string; error?: string }>();
+/** The catalog entry whose downloads are shown ("library:qwen3"). */
+let openEntry: string | undefined;
+/** Catalog entries showing every precision and format, not only the main sizes. */
+const showAllVariants = new Set<string>();
+let pullName = '';
+const OLLAMA_ID = 'ollama';
 
 const sent: string[] = [];
 let sentIndex = -1;
@@ -222,6 +249,30 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       break;
     case 'toast':
       toast(msg.text, msg.level);
+      break;
+    case 'models': {
+      const before = models ? modelsShape(models) : '';
+      models = msg.state;
+      // Progress alone moves the bars; rebuilding the list would swallow clicks.
+      if (before === modelsShape(models)) updateProgress();
+      else renderModels();
+      break;
+    }
+    case 'catalog': {
+      const c = catalogs[msg.source];
+      if (c.sent !== msg.query) break;
+      c.loading = false;
+      c.items = msg.items;
+      c.error = msg.error;
+      renderModels();
+      break;
+    }
+    case 'variants':
+      variantsOf.set(`${msg.source}:${msg.id}`, { loading: false, items: msg.items, note: msg.note, error: msg.error });
+      renderModels();
+      break;
+    case 'openModels':
+      openPop('models');
       break;
   }
 });
@@ -964,6 +1015,7 @@ const COMMANDS: Command[] = [
     run: () => void post({ type: 'copyText', text: meeting!.conclusion ?? '' }),
   },
   { name: 'providers', group: 'Session', desc: 'Sign in or out, add or remove providers', run: () => openPop('providers') },
+  { name: 'models', group: 'Session', desc: 'Download open models and run them on this computer', run: () => openPop('models') },
   { name: 'help', group: 'Session', desc: 'List the commands', run: () => helpText() },
 ];
 
@@ -1362,6 +1414,10 @@ function renderChips(): void {
 
 function openPop(kind: PopKind, focus?: string): void {
   pop = { kind, focus };
+  if (kind === 'models') {
+    post({ type: 'modelsOpen' });
+    if (modelTab !== 'installed') searchCatalog(modelTab, false);
+  }
   if (kind === 'invitees' && focus && focus !== 'add') expanded = focus;
   closeMenu();
   renderPop();
@@ -1420,6 +1476,9 @@ function renderPop(): void {
       break;
     case 'providers':
       content = providersPop();
+      break;
+    case 'models':
+      content = modelsPop();
       break;
   }
   els.pop.replaceChildren(...content);
@@ -1721,7 +1780,9 @@ function inviteeRow(p: Participant): HTMLElement {
       h('div', { class: 'edit-foot' }, h('span', { class: 'mini-label' }, 'Color'), colorRow(p)),
       prov && !prov.fileAccess && readsFiles()
         ? h('p', { class: 'note' }, `${prov.label} is told where the folders are, but whether it can open them depends on the tool.`)
-        : null,
+        : prov?.fileAccess && readsFiles() && prov.models.find((x) => x.id === p.model)?.fileAccess === false
+          ? h('p', { class: 'note' }, `${modelLabel(p.provider, p.model)} can't use tools, so it can't open the shared folders. Attached files still reach it.`)
+          : null,
     ),
   );
   return row;
@@ -1993,8 +2054,413 @@ function providersPop(): HTMLElement[] {
         small: true,
         title: 'GitHub Copilot and other models VS Code offers, or any command-line tool',
       }),
+      button('Open models', 'download', () => openPop('models'), {
+        small: true,
+        title: 'Download open models (Qwen, Llama, Gemma, Mistral, DeepSeek…) and run them on this computer with Ollama',
+      }),
       button('Re-check', 'refresh', () => post({ type: 'refreshProviders' }), { small: true, kind: 'ghost', title: 'Look for the providers again' }),
     ),
+  );
+}
+
+// ---------------------------------------------------------------- open models
+
+const FIT_TEXT: Record<Fit, string> = { fits: 'Fits', tight: 'Tight fit', 'too-large': 'Too large' };
+
+function fitBadge(sizeBytes: number | undefined): HTMLElement | null {
+  const mem = models?.memoryBytes ?? 0;
+  const fit = fitOf(sizeBytes, mem);
+  if (!fit || !sizeBytes) return null;
+  const tip =
+    `Needs about ${formatBytes(memoryNeeded(sizeBytes))} of memory to run; this computer has ${formatBytes(mem)}.` +
+    (fit === 'tight' ? ' It may run slowly or crowd out other apps.' : fit === 'too-large' ? ' It will be very slow, or fail to load.' : '');
+  return h('span', { class: `fit ${fit}`, title: tip }, FIT_TEXT[fit]);
+}
+
+function capBadges(caps: string[]): HTMLElement[] {
+  const shown: Record<string, string> = { tools: 'reads files', thinking: 'thinks', vision: 'vision' };
+  return caps.filter((c) => shown[c]).map((c) => h('span', { class: 'cap', title: c === 'tools' ? 'Can use tools, so it can open the shared folders' : undefined }, shown[c]));
+}
+
+function isInstalled(name: string): boolean {
+  const n = name.includes(':') || name.startsWith('hf.co/') ? name : `${name}:latest`;
+  return !!models?.installed.some((m) => m.name === n || m.name === name || m.name.toLowerCase() === n.toLowerCase());
+}
+
+function downloadOf(name: string) {
+  return models?.downloads.find((d) => d.name === name);
+}
+
+function pull(name: string): void {
+  if (!models?.ollama.running && !models?.ollama.installed) {
+    toast('Install Ollama first: it downloads and runs the models.', 'error');
+    return;
+  }
+  post({ type: 'modelPull', name });
+  // Show the download at once; Ollama's progress follows.
+  if (models && !downloadOf(name)) models.downloads = [...models.downloads.filter((d) => d.name !== name), { name, status: 'starting', completed: 0, total: 0 }];
+  renderModels();
+}
+
+/** Everything in the models state except download progress. */
+function modelsShape(s: ModelsState): string {
+  return JSON.stringify([s.ollama, s.providerAdded, s.installed.map((m) => m.name), s.downloads.map((d) => [d.name, d.error, !!d.total])]);
+}
+
+function progressText(d: { status: string; completed: number; total: number }): string {
+  return d.total && d.completed < d.total ? `${formatBytes(d.completed)} of ${formatBytes(d.total)}` : cap(d.status);
+}
+
+function updateProgress(): void {
+  if (!els || pop?.kind !== 'models') return;
+  for (const d of models?.downloads ?? []) {
+    for (const row of els.pop.querySelectorAll<HTMLElement>('.dl[data-name]')) {
+      if (row.dataset.name !== d.name) continue;
+      const pct = d.total ? Math.min(100, (d.completed / d.total) * 100) : 0;
+      const bar = row.querySelector<HTMLElement>('.bar > span');
+      if (bar) bar.style.width = `${pct}%`;
+      row.querySelector('.bar')?.setAttribute('aria-valuenow', String(Math.round(pct)));
+      const text = row.querySelector('.dl-text');
+      if (text) text.textContent = progressText(d);
+    }
+  }
+}
+
+function progressRow(name: string): HTMLElement | null {
+  const d = downloadOf(name);
+  if (!d) return null;
+  if (d.error) {
+    return h(
+      'div',
+      { class: 'dl error' },
+      h('span', { class: 'dl-text' }, d.error),
+      button('Retry', 'refresh', () => pull(name), { small: true, kind: 'ghost' }),
+      button('', 'x', () => post({ type: 'modelCancel', name }), { kind: 'ghost', title: 'Dismiss' }),
+    );
+  }
+  const pct = d.total ? Math.min(100, (d.completed / d.total) * 100) : 0;
+  return h(
+    'div',
+    { class: 'dl', 'data-name': name },
+    h('div', { class: 'bar', role: 'progressbar', 'aria-label': `Downloading ${name}`, 'aria-valuenow': String(Math.round(pct)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('span', { style: { width: `${pct}%` } })),
+    h('span', { class: 'dl-text' }, progressText(d)),
+    button('', 'x', () => post({ type: 'modelCancel', name }), { kind: 'ghost', title: 'Stop the download (it resumes where it stopped next time)' }),
+  );
+}
+
+/** Ollama's state, with what to do when it's missing or stopped. */
+function ollamaBanner(): HTMLElement {
+  const o = models?.ollama;
+  let body: (HTMLElement | string)[];
+  if (!o) body = [h('span', { class: 'muted' }, 'Looking for Ollama…')];
+  else if (!o.installed) {
+    body = [
+      h('span', { class: 'grow' }, 'Dilemma runs open models with Ollama, a free program that downloads and runs them on this computer. It isn’t installed yet.'),
+      button('Install Ollama', 'download', () => post({ type: 'ollamaInstall' }), { small: true, kind: 'primary' }),
+    ];
+  } else if (!o.running) {
+    body = [
+      h('span', { class: 'grow' }, o.local ? (o.error ?? 'Ollama is installed but not running.') : `Ollama isn’t answering at ${o.url}.`),
+      o.local ? button('Start Ollama', 'play', () => post({ type: 'ollamaStart' }), { small: true, kind: 'primary' }) : '',
+    ];
+  } else {
+    body = [
+      h(
+        'span',
+        { class: 'grow muted' },
+        [`Ollama ${o.version ?? ''}`.trim(), models!.memoryBytes ? `${formatBytes(models!.memoryBytes)} of memory` : '', 'runs here, no account or key'].filter(Boolean).join(' · '),
+      ),
+    ];
+  }
+  return h('div', { class: `models-status${o && !o.running ? ' warn' : ''}` }, ...body);
+}
+
+function searchCatalog(source: CatalogSource, force = true): void {
+  const c = catalogs[source];
+  const q = c.query.trim();
+  if (!force && (c.items || c.loading) && c.sent === q) return;
+  c.sent = q;
+  c.loading = true;
+  c.error = undefined;
+  post({ type: 'modelSearch', source, query: q });
+  renderModels();
+}
+
+function setModelTab(tab: ModelTab): void {
+  modelTab = tab;
+  openEntry = undefined;
+  renderPop();
+  if (tab !== 'installed') searchCatalog(tab, false);
+  els?.pop.querySelector<HTMLInputElement>('.models-search input')?.focus();
+}
+
+function modelsPop(): HTMLElement[] {
+  const installedCount = models?.installed.length ?? 0;
+  const downloading = models?.downloads.filter((d) => !d.error).length ?? 0;
+  const tabs = segmented<ModelTab>(
+    [
+      { value: 'installed', label: `On this computer${installedCount ? ` (${installedCount})` : ''}${downloading ? ' ↓' : ''}` },
+      { value: 'library', label: 'Ollama library', title: 'Models packaged by Ollama (ollama.com/library)' },
+      { value: 'hf', label: 'Hugging Face', title: 'Any GGUF model on Hugging Face (huggingface.co)' },
+    ],
+    modelTab,
+    setModelTab,
+  );
+  let search: HTMLElement | null = null;
+  if (modelTab !== 'installed') {
+    const source = modelTab;
+    let timer: number | undefined;
+    const input = h('input', {
+      type: 'search',
+      value: catalogs[source].query,
+      placeholder: source === 'library' ? 'Search Ollama’s library, e.g. qwen, gemma, coder' : 'Search Hugging Face, e.g. qwen 8b, llama, mistral',
+      'aria-label': 'Search models',
+      oninput: (e: Event) => {
+        catalogs[source].query = val(e);
+        if (timer) clearTimeout(timer);
+        timer = window.setTimeout(() => searchCatalog(source), 500);
+      },
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (timer) clearTimeout(timer);
+          searchCatalog(source);
+        }
+      },
+    });
+    search = h('div', { class: 'models-search' }, icon('search'), input);
+  }
+  const byName = h('input', {
+    value: pullName,
+    placeholder: 'qwen3:8b, hf.co/owner/repo:Q4_K_M or a Hugging Face link',
+    'aria-label': 'Model to download by name',
+    oninput: (e: Event) => (pullName = val(e)),
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        pullByName();
+      }
+    },
+  });
+  return popShell(
+    'Open models',
+    'chip',
+    'Download open-weight models and hold meetings with them on this computer.',
+    ollamaBanner(),
+    tabs,
+    search,
+    h('div', { class: 'models-list' }, ...modelsList()),
+    h(
+      'div',
+      { class: 'pop-section' },
+      h('div', { class: 'mini-label' }, 'Download by name'),
+      h('div', { class: 'models-byname' }, byName, button('Download', 'download', pullByName, { small: true })),
+    ),
+  );
+}
+
+function pullByName(): void {
+  const name = parsePullName(pullName);
+  if (typeof name !== 'string') {
+    toast(name.error, 'error');
+    return;
+  }
+  pullName = '';
+  modelTab = 'installed';
+  pull(name);
+  renderPop();
+}
+
+/** Updates the list and the status in the open Models window, leaving the search box alone. */
+function renderModels(): void {
+  if (!els || pop?.kind !== 'models') return;
+  const list = els.pop.querySelector('.models-list');
+  const status = els.pop.querySelector('.models-status');
+  if (!list || !status) {
+    renderPop();
+    return;
+  }
+  status.replaceWith(ollamaBanner());
+  list.replaceChildren(...modelsList());
+  const tabs = els.pop.querySelector('.segmented');
+  const fresh = modelsPop()[1].querySelector('.segmented');
+  if (tabs && fresh) tabs.replaceWith(fresh);
+}
+
+function modelsList(): HTMLElement[] {
+  if (modelTab === 'installed') return installedList();
+  const c = catalogs[modelTab];
+  if (c.loading && !c.items) return [h('p', { class: 'muted small' }, 'Searching…')];
+  if (c.error) return [h('p', { class: 'note error' }, c.error)];
+  if (!c.items?.length) return [h('p', { class: 'muted small' }, c.sent ? `Nothing found for “${c.sent}”.` : 'Type to search.')];
+  return [
+    ...(c.loading ? [h('p', { class: 'muted small' }, 'Searching…')] : []),
+    ...c.items.map((item) => catalogRow(item)),
+    h(
+      'p',
+      { class: 'muted small' },
+      modelTab === 'library'
+        ? 'From ollama.com/library. '
+        : `GGUF repositories on huggingface.co, ${c.sent ? 'most downloaded first' : 'trending now'}. `,
+      'Sizes are downloads; models need a little more memory than that to run.',
+    ),
+  ];
+}
+
+function installedList(): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const pending = (models?.downloads ?? []).filter((d) => !models?.installed.some((m) => m.name === d.name));
+  for (const d of pending) {
+    out.push(h('div', { class: 'model-row' }, h('div', { class: 'model-head' }, h('span', { class: 'model-name mono' }, d.name)), progressRow(d.name)));
+  }
+  for (const m of models?.installed ?? []) out.push(installedRow(m));
+  if (!out.length) {
+    out.push(
+      h(
+        'p',
+        { class: 'muted small' },
+        models?.ollama.running
+          ? 'No models yet. Find one in Ollama’s library or on Hugging Face, or download one by name below. Small ones (1–9B parameters) are quick to try.'
+          : 'Downloaded models show up here.',
+      ),
+    );
+  }
+  return out;
+}
+
+function installedRow(m: LocalModel): HTMLElement {
+  const chat = !m.capabilities.length || m.capabilities.includes('completion');
+  const prov = providerInfo(OLLAMA_ID);
+  const canInvite = chat && isDraft() && !!prov?.models.some((x) => x.id === m.name);
+  const facts = [formatBytes(m.sizeBytes), m.parameterSize, m.quantization, m.contextLength ? `${Math.round(m.contextLength / 1024)}K context` : '']
+    .filter(Boolean)
+    .join(' · ');
+  return h(
+    'div',
+    { class: 'model-row' },
+    h(
+      'div',
+      { class: 'model-head' },
+      h('span', { class: 'model-name', title: m.name }, m.label),
+      h('span', { class: 'model-id mono' }, m.name),
+      h('span', { class: 'grow' }),
+      canInvite
+        ? button('Invite', 'plus', () => {
+            const r = addInvitee(OLLAMA_ID, m.name);
+            if (typeof r === 'string') toast(r, 'error');
+            else toast(`${r.name} is invited.`);
+          }, { small: true, title: 'Seat an invitee on this model' })
+        : null,
+      button('', 'trash', () => post({ type: 'modelDelete', name: m.name }), { kind: 'ghost', title: `Delete ${m.name}` }),
+    ),
+    h('div', { class: 'model-facts' }, h('span', { class: 'muted' }, facts), ...capBadges(m.capabilities), chat ? null : h('span', { class: 'cap' }, 'not a chat model'), fitBadge(m.sizeBytes)),
+  );
+}
+
+function catalogRow(item: CatalogModel): HTMLElement {
+  const key = `${item.source}:${item.id}`;
+  const open = openEntry === key;
+  const facts = [
+    item.downloads !== undefined ? `${formatCount(item.downloads)} downloads` : '',
+    item.likes ? `${formatCount(item.likes)} likes` : '',
+    item.updated && item.source === 'library' ? `updated ${item.updated}` : '',
+  ].filter(Boolean);
+  const url = item.source === 'library' ? `https://ollama.com/library/${item.id}` : `https://huggingface.co/${item.id}`;
+  const head = h(
+    'button',
+    {
+      class: `model-head as-button${open ? ' open' : ''}`,
+      'aria-expanded': open ? 'true' : 'false',
+      onclick: () => {
+        openEntry = open ? undefined : key;
+        if (!open && !variantsOf.get(key)?.items) {
+          variantsOf.set(key, { loading: true });
+          post({ type: 'modelVariants', source: item.source, id: item.id });
+        }
+        renderModels();
+      },
+    },
+    icon('chevron'),
+    h('span', { class: 'model-name' }, item.id),
+    ...item.sizes.slice(0, 6).map((s) => h('span', { class: 'size-tag' }, s)),
+    ...capBadges(item.capabilities),
+  );
+  const body: (HTMLElement | null)[] = [];
+  if (open) {
+    const v = variantsOf.get(key);
+    body.push(
+      h(
+        'div',
+        { class: 'variants' },
+        ...(v?.loading || !v
+          ? [h('p', { class: 'muted small' }, 'Looking up the downloads…')]
+          : v.error
+            ? [h('p', { class: 'note error' }, v.error)]
+            : [
+                ...(v.note ? [h('p', { class: 'note' }, v.note)] : []),
+                ...(v.items ?? []).filter((x) => !x.more || showAllVariants.has(key)).map(variantRow),
+                ...((v.items ?? []).some((x) => x.more) && !showAllVariants.has(key)
+                  ? [
+                      h(
+                        'a',
+                        {
+                          class: 'small',
+                          href: '#',
+                          onclick: (e: Event) => {
+                            e.preventDefault();
+                            showAllVariants.add(key);
+                            renderModels();
+                          },
+                        },
+                        `Other precisions and formats (${(v.items ?? []).filter((x) => x.more).length})`,
+                      ),
+                    ]
+                  : []),
+                h('a', { class: 'small', href: '#', onclick: (e: Event) => { e.preventDefault(); post({ type: 'openUrl', url }); } }, icon('external'), item.source === 'library' ? ' See it on ollama.com' : ' See it on Hugging Face'),
+              ]),
+      ),
+    );
+  }
+  return h(
+    'div',
+    { class: `model-row${open ? ' open' : ''}` },
+    head,
+    item.description ? h('div', { class: 'model-desc' }, item.description) : null,
+    facts.length ? h('div', { class: 'model-facts muted' }, facts.join(' · ')) : null,
+    ...body,
+  );
+}
+
+function variantRow(v: CatalogVariant): HTMLElement {
+  const installed = isInstalled(v.pull);
+  const dl = downloadOf(v.pull);
+  let action: HTMLElement | null;
+  if (installed) action = h('span', { class: 'installed' }, icon('check'), 'Downloaded');
+  else if (v.parts) action = h('span', { class: 'muted small', title: 'Ollama can’t download a model split into several files.' }, `${v.parts} parts`);
+  else if (dl && !dl.error) action = null;
+  else {
+    const fit = fitOf(v.sizeBytes, models?.memoryBytes ?? 0);
+    action = button('Download', 'download', () => pull(v.pull), {
+      small: true,
+      kind: v.recommended && fit !== 'too-large' ? 'primary' : 'secondary',
+      title: `ollama pull ${v.pull}`,
+    });
+  }
+  return h(
+    'div',
+    { class: `variant${v.parts ? ' disabled' : ''}` },
+    h(
+      'div',
+      { class: 'variant-head' },
+      h('span', { class: 'variant-name mono' }, v.label),
+      v.recommended ? h('span', { class: 'cap rec', title: v.pull.startsWith('hf.co/') ? 'A good balance of size and quality' : 'Ollama’s default for this model' }, 'recommended') : null,
+      h('span', { class: 'muted' }, formatBytes(v.sizeBytes)),
+      fitBadge(v.sizeBytes),
+      h('span', { class: 'grow' }),
+      action,
+    ),
+    v.detail ? h('div', { class: 'variant-detail muted small' }, v.detail) : null,
+    dl ? progressRow(v.pull) : null,
   );
 }
 

@@ -5,9 +5,11 @@ import type { SessionManager } from '../meeting/sessions';
 import type { MeetingStore } from '../meeting/store';
 import type { ProviderRegistry } from '../providers/registry';
 import type { Logger } from '../providers/types';
+import { parsePullName } from '../shared/models';
 import { PERSONA_PRESETS } from '../shared/presets';
 import type { Attachment, HostToWebview, Meeting, Participant, WebviewToHost } from '../shared/types';
 import { webviewHtml } from './html';
+import type { OpenModels } from './openModels';
 
 const MAX_ATTACHMENT_CHARS = 40_000;
 
@@ -172,7 +174,18 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
     private readonly memento: vscode.Memento,
     /** Makes (or reuses) a blank draft for a new meeting. */
     private readonly newDraft: () => Promise<Meeting>,
-  ) {}
+    private readonly models: OpenModels,
+  ) {
+    const off = models.onChange((state) => this.post({ type: 'models', state }));
+    this.subs.push({ dispose: off });
+  }
+
+  /** Opens the Models window, where open models are downloaded. */
+  async openModels(): Promise<void> {
+    await vscode.commands.executeCommand(`${MeetingView.viewId}.focus`);
+    for (let i = 0; i < 40 && !this.ready; i++) await new Promise((r) => setTimeout(r, 100));
+    this.post({ type: 'openModels' });
+  }
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
@@ -470,6 +483,53 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
       case 'testParticipant':
         await this.testParticipant(msg.participant, post);
         return;
+      case 'modelsOpen':
+        post({ type: 'models', state: await this.models.state() });
+        return;
+      case 'modelSearch': {
+        const query = str(msg.query).slice(0, 200);
+        const source = msg.source === 'hf' ? 'hf' : 'library';
+        try {
+          post({ type: 'catalog', source, query, items: await this.models.search(source, query) });
+        } catch (err) {
+          post({ type: 'catalog', source, query, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      case 'modelVariants': {
+        const source = msg.source === 'hf' ? 'hf' : 'library';
+        const modelId = str(msg.id);
+        try {
+          const { items, note } = await this.models.variants(source, modelId);
+          post({ type: 'variants', source, id: modelId, items, note });
+        } catch (err) {
+          post({ type: 'variants', source, id: modelId, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      case 'modelPull': {
+        const name = parsePullName(str(msg.name));
+        if (typeof name === 'string') this.models.pull(name);
+        else post({ type: 'toast', level: 'error', text: name.error });
+        return;
+      }
+      case 'modelCancel':
+        this.models.cancel(str(msg.name));
+        return;
+      case 'modelDelete':
+        await this.models.remove(str(msg.name));
+        return;
+      case 'ollamaInstall':
+        await this.models.install();
+        return;
+      case 'ollamaStart':
+        await this.models.start();
+        return;
+      case 'openUrl': {
+        const url = str(msg.url);
+        if (/^https:\/\/(ollama\.com|huggingface\.co)\//.test(url)) await vscode.env.openExternal(vscode.Uri.parse(url));
+        return;
+      }
     }
   }
 

@@ -10,7 +10,7 @@ export const BUILTIN_PROVIDER_IDS: BuiltinProviderId[] = ['claude', 'codex', 'an
 export type ProviderId = string;
 
 /** How a provider the user added runs its turns. */
-export type CustomProviderKind = 'vscode' | 'command';
+export type CustomProviderKind = 'vscode' | 'command' | 'ollama';
 
 /** A provider the user added, as stored in the dilemma.customProviders setting. */
 export interface CustomProviderConfig {
@@ -36,6 +36,8 @@ export interface ModelOption {
   efforts?: string[];
   /** Short name for an invitee's default name, e.g. "Opus 5.5" in "Claude - Opus 5.5". */
   name?: string;
+  /** False when this model can't open files although its provider can (an open model without tool support). */
+  fileAccess?: boolean;
 }
 
 export interface ProviderInfo {
@@ -246,6 +248,88 @@ export interface PersonaPreset {
   persona: string;
 }
 
+// ---- Open models (Ollama) ----
+
+/** Where the open models come from: Ollama's library, or GGUF files on Hugging Face. */
+export type CatalogSource = 'library' | 'hf';
+
+export interface OllamaStatus {
+  /** The ollama program was found on this computer. */
+  installed: boolean;
+  /** Its server answers. */
+  running: boolean;
+  version?: string;
+  url: string;
+  /** The server is on this computer, so Dilemma can start it. */
+  local: boolean;
+  /** Why it isn't running, when Dilemma tried to start it. */
+  error?: string;
+}
+
+/** A model Ollama has on disk. */
+export interface LocalModel {
+  /** Ollama's name for it, e.g. "qwen3:8b" or "hf.co/unsloth/Qwen3-8B-GGUF:Q4_K_M". */
+  name: string;
+  /** Short name, e.g. "Qwen3 8B". */
+  label: string;
+  sizeBytes: number;
+  parameterSize?: string;
+  quantization?: string;
+  /** What Ollama says it can do: completion, tools, thinking, vision, embedding... */
+  capabilities: string[];
+  contextLength?: number;
+}
+
+export interface ModelDownload {
+  name: string;
+  /** Ollama's latest status line, e.g. "pulling manifest" or "verifying sha256 digest". */
+  status: string;
+  completed: number;
+  total: number;
+  error?: string;
+}
+
+export interface ModelsState {
+  ollama: OllamaStatus;
+  /** Memory of this computer, for telling which models fit. */
+  memoryBytes: number;
+  installed: LocalModel[];
+  downloads: ModelDownload[];
+  /** Ollama is one of Dilemma's providers. */
+  providerAdded: boolean;
+}
+
+/** A model in a catalog: one Ollama library entry, or one Hugging Face repository. */
+export interface CatalogModel {
+  source: CatalogSource;
+  /** Library name ("qwen3") or repository ("unsloth/Qwen3-8B-GGUF"). */
+  id: string;
+  description?: string;
+  capabilities: string[];
+  /** Library: the sizes it comes in ("8b", "32b"). */
+  sizes: string[];
+  downloads?: number;
+  likes?: number;
+  /** When it was last updated, as the catalog words it ("2 months ago"). */
+  updated?: string;
+}
+
+/** One download of a catalog model: a library tag or one quantization of a GGUF repository. */
+export interface CatalogVariant {
+  /** What Ollama pulls, e.g. "qwen3:8b" or "hf.co/unsloth/Qwen3-8B-GGUF:Q4_K_M". */
+  pull: string;
+  label: string;
+  sizeBytes?: number;
+  /** "256K context window", "Text, Image input"... */
+  detail?: string;
+  /** The variant the catalog points to by default (the library's "latest", or Q4_K_M). */
+  recommended?: boolean;
+  /** The file is split into this many parts. */
+  parts?: number;
+  /** The same model in another precision or format ("8b-q8_0"), shown on request. */
+  more?: boolean;
+}
+
 // ---- Messages between the extension host and the webview ----
 
 export type HostToWebview =
@@ -268,7 +352,12 @@ export type HostToWebview =
   | { type: 'turnEnd'; messageId: string }
   | { type: 'attachments'; attachments: Attachment[] }
   | { type: 'folders'; folders: FolderPath[] }
-  | { type: 'toast'; level: 'info' | 'error'; text: string };
+  | { type: 'toast'; level: 'info' | 'error'; text: string }
+  | { type: 'models'; state: ModelsState }
+  | { type: 'catalog'; source: CatalogSource; query: string; items?: CatalogModel[]; error?: string }
+  | { type: 'variants'; source: CatalogSource; id: string; items?: CatalogVariant[]; note?: string; error?: string }
+  /** Open the Models window (from the command palette). */
+  | { type: 'openModels' };
 
 /** What can change in a meeting that has started. */
 export interface MeetingPatch {
@@ -308,4 +397,14 @@ export type WebviewToHost =
   | { type: 'analyze'; stage?: string }
   | { type: 'editSetup' }
   | { type: 'newMeeting' }
-  | { type: 'duplicate' };
+  | { type: 'duplicate' }
+  /** The Models window opened: send the models state. */
+  | { type: 'modelsOpen' }
+  | { type: 'modelSearch'; source: CatalogSource; query: string }
+  | { type: 'modelVariants'; source: CatalogSource; id: string }
+  | { type: 'modelPull'; name: string }
+  | { type: 'modelCancel'; name: string }
+  | { type: 'modelDelete'; name: string }
+  | { type: 'ollamaInstall' }
+  | { type: 'ollamaStart' }
+  | { type: 'openUrl'; url: string };

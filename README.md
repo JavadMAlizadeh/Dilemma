@@ -26,14 +26,14 @@
 
 ---
 
-Dilemma is a VS Code extension for holding meetings with AI models. You put a question on the table, invite models from Claude Code, Codex and Antigravity (and GitHub Copilot or any command-line tool you add), and give each one a character. They argue it out critically, round by round, and you take part as one of the invitees. The meeting ends with a written conclusion: the decision, why, where people disagreed, risks, next steps and everyone's final position. Alignment cards in the chat chart how far the members' thinking overlaps in each round and at the end.
+Dilemma is a VS Code extension for holding meetings with AI models. You put a question on the table, invite models from Claude Code, Codex and Antigravity (and GitHub Copilot, open models running on your own computer, or any command-line tool you add), and give each one a character. They argue it out critically, round by round, and you take part as one of the invitees. The meeting ends with a written conclusion: the decision, why, where people disagreed, risks, next steps and everyone's final position. Alignment cards in the chat chart how far the members' thinking overlaps in each round and at the end.
 
-Each invitee runs on the CLI of a coding agent you already use and are signed in to. Dilemma needs no API keys of its own.
+Each invitee runs on the CLI of a coding agent you already use and are signed in to, or on an open model (Qwen, Llama, Gemma, Mistral, DeepSeek and thousands more) that Dilemma downloads and runs on your computer through Ollama. Dilemma needs no API keys of its own.
 
 ## <a name="requirements" href="#requirements"><img src="assets/icons/requirements.svg" width="28" height="28" alt="" align="absmiddle" /></a> Requirements
 
 - VS Code 1.95 or later.
-- At least one of these, installed and signed in:
+- At least one of these, installed and signed in, or [Ollama](https://ollama.com) for [open models](#open-models) (Dilemma can install it for you):
 
 | Provider | What Dilemma runs | Where it looks for it |
 | --- | --- | --- |
@@ -54,7 +54,31 @@ Dilemma checks whether each CLI is signed in whenever the view opens or VS Code 
 - **Language models in VS Code.** Every model another extension offers through VS Code's language model API, grouped by vendor. GitHub Copilot is the usual one: add it and its models (GPT, Claude, Gemini and others, depending on your plan) become seats. The first turn asks you to allow Dilemma to use them. These invitees can open the meeting's folders through read-only tools Dilemma gives them.
 - **A command-line tool.** Any CLI that takes a prompt and prints an answer, for example `ollama run {model}` or `copilot -p {prompt} --model {model}`. `{model}` becomes the invitee's model and `{prompt}` the prompt; without `{prompt}` the prompt goes to stdin. You list the model ids to offer.
 
+- **Open models (Ollama).** Opens the Models window; see [Open models](#open-models).
+
 Added providers are kept in the `dilemma.customProviders` setting. The × on any provider removes it from Dilemma, the built-in ones included (they are listed in `dilemma.hiddenProviders`); **Add provider** brings a built-in one back.
+
+### <a name="open-models" href="#open-models"><img src="assets/icons/providers.svg" width="24" height="24" alt="" align="absmiddle" /></a> Open models
+
+Dilemma can download open-weight models and hold meetings with them on your computer, with no account, key or usage limit. It runs them through [Ollama](https://ollama.com), a free program that downloads and runs models locally. Open the **Models** window (**Open models** in the Providers window, `/models`, or **Dilemma: Open Models…**):
+
+- **On this computer** lists the models Ollama has, with their size, parameters, quantization, context window and what they can do (*reads files*, *thinks*, *vision*). **Invite** seats an invitee on one; the bin deletes it.
+- **Ollama library** searches [ollama.com/library](https://ollama.com/library). Open a model to see its sizes and download one; *Other precisions and formats* shows the q8_0, fp16 and other builds of the same model.
+- **Hugging Face** searches every GGUF repository on [huggingface.co](https://huggingface.co/models?library=gguf) (trending ones first when you haven't typed anything). Open one to pick a quantization: Q4_K_M is marked *recommended*, smaller ones (Q3, IQ2) trade quality for memory, larger ones (Q6, Q8) the other way.
+- **Download by name** takes anything Ollama can pull: `qwen3:8b`, `hf.co/owner/repo:Q4_K_M`, or a Hugging Face or ollama.com link.
+
+Each download shows whether it **fits** in this computer's memory (a model needs about its download size plus room for the conversation), a progress bar, and a × that stops it; downloading it again resumes where it stopped.
+
+If Ollama isn't installed, the window offers to install it: with Homebrew on macOS, Ollama's install script on Linux, winget on Windows, or from its download page. If it is installed but not running, Dilemma starts its server when a meeting needs it and stops it when VS Code closes. Ollama becomes a provider once it has a model.
+
+Things to know about open models:
+
+- **Speed and memory.** Turns run on your CPU and GPU. Small models (1–9B parameters) answer in seconds; 30B and larger ones need a lot of memory and take longer, and the first turn on a model includes loading it ("loading the model").
+- **The chair.** The conclusion and the alignment maps are the hardest jobs, so make the strongest model the chair (`/chair`). Dilemma holds open models to the exact JSON shape of an alignment map, but a very small model may still misjudge who stands where.
+- **Files.** Models that can use tools (*reads files*) open the shared folders with the same read-only tools as Copilot models. The others only see attached files.
+- **Thinking.** For models that think before answering, the invitee's effort turns it off (`none`) or on (`high`; gpt-oss takes `low`, `medium` or `high`). Thinking is slower but often better.
+- **Context.** Dilemma sizes each turn's context window to its prompt, up to what the model supports, so long meetings aren't silently cut short. `dilemma.ollama.contextLength` fixes it instead.
+- **What can't be downloaded.** Cloud-only models in Ollama's library are left out, since they don't run on your computer. Ollama can't download a GGUF quantization that is split into several files; those are listed with their number of parts. Gated Hugging Face repositories need you to accept their terms on Hugging Face and to add your Ollama key (the text of `~/.ollama/id_ed25519.pub`) at [huggingface.co/settings/keys](https://huggingface.co/settings/keys).
 
 ## <a name="install" href="#install"><img src="assets/icons/install.svg" width="28" height="28" alt="" align="absmiddle" /></a> Install
 
@@ -112,6 +136,7 @@ Type `/` for the command menu. It completes command names, then each argument (p
 | `/attach`, `/folder`, `/selection` | Add files, a folder, the editor selection |
 | `/ask`, `/continue`, `/pause`, `/stop`, `/conclude`, `/retry`, `/reopen` | Run the meeting |
 | `/map`, `/align` | Map stages that have no alignment map; jump to the latest one |
+| `/models` | Download open models and run them on this computer |
 | `/new`, `/history`, `/export`, `/duplicate`, `/copy`, `/providers`, `/help` | Everything else |
 
 Up and Down in an empty composer walk through what you sent.
@@ -167,6 +192,7 @@ Alignment maps run the same way on the conclusion writer's seat. The model gets 
 
 - **GitHub Copilot and other VS Code models** get three read-only tools from Dilemma (list, read and search files), limited to the meeting's folders.
 - **Command-line tools** run in the first folder and are told where the others are; whether they read them depends on the tool.
+- **Open models** run through Ollama's API on your computer (`http://127.0.0.1:11434`, or `dilemma.ollama.url`). Models that can use tools get the same three read-only file tools; nothing leaves your computer except the downloads themselves.
 
 Without folders, invitees run in an empty folder inside Dilemma's storage. With them, they run in the first added folder (or your workspace folder, when **Invitees may read this workspace** is on).
 
@@ -193,12 +219,16 @@ If `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set in your environment (for
 | `dilemma.antigravity.extraModels` | `[]` | More Antigravity model ids for the model picker. |
 | `dilemma.codex.isolateUserConfig` | `true` | Run Codex without your `config.toml` and `.rules` files. |
 | `dilemma.antigravity.cleanUpConversations` | `true` | Delete the Antigravity conversation each turn creates. |
-| `dilemma.customProviders` | `[]` | Providers you added: VS Code language model vendors and command-line tools. |
+| `dilemma.ollama.url` | | Ollama's address. Empty: `OLLAMA_HOST`, else `http://127.0.0.1:11434`. |
+| `dilemma.ollama.path` | | Path to `ollama`, if Dilemma doesn't find it. |
+| `dilemma.ollama.contextLength` | `0` | Context window for open-model turns, in tokens. `0` sizes it to each turn. |
+| `dilemma.ollama.keepAlive` | `10m` | How long Ollama keeps a model loaded after a turn (`0` unloads it at once). |
+| `dilemma.customProviders` | `[]` | Providers you added: VS Code language model vendors, Ollama and command-line tools. |
 | `dilemma.hiddenProviders` | `[]` | Built-in providers you removed. |
 
 The path settings are machine-specific and never sync between computers.
 
-Model lists come from each provider: Claude Code's aliases and current model ids, the models Codex lists in `~/.codex/models_cache.json`, and the output of `agy models`.
+Model lists come from each provider: Claude Code's aliases and current model ids, the models Codex lists in `~/.codex/models_cache.json`, the output of `agy models`, and the chat models Ollama has downloaded.
 
 ## <a name="troubleshooting" href="#troubleshooting"><img src="assets/icons/troubleshooting.svg" width="28" height="28" alt="" align="absmiddle" /></a> Troubleshooting
 
@@ -206,6 +236,8 @@ Model lists come from each provider: Claude Code's aliases and current model ids
 - **A turn fails.** Use the invitee's test button on the setup screen, then open **Dilemma: Show Log** to see the command's output. Signing in again through the provider's own extension or CLI fixes most authentication errors.
 - **Claude says "Invalid API key".** An API key in your environment is overriding your login. Keep `dilemma.claude.useLogin` on, or fix the key.
 - **Codex answers appear all at once.** Codex doesn't stream text in headless mode, so its answers arrive whole. Claude and Antigravity stream as they write.
+- **An open model is slow or fails to load.** Pick a smaller model or quantization (the Models window says which ones fit), set the invitee's effort to `none` for thinking models, or seat fewer different open models: each one has to be loaded in turn.
+- **An open model's answers are off topic or cut short.** Small models follow long instructions less well. Make a larger model the chair, and keep `dilemma.ollama.contextLength` at `0` so the window grows with the meeting.
 - **Long meetings.** When the transcript exceeds `dilemma.maxTranscriptChars`, invitees see the newest remarks and a note that earlier ones were left out.
 
 ## <a name="development" href="#development"><img src="assets/icons/development.svg" width="28" height="28" alt="" align="absmiddle" /></a> Development
@@ -221,17 +253,17 @@ npm run preview      # write out/harness-*.html: the UI with sample data, for a 
 npm run package      # build dist-vsix/dilemma-0.3.0.vsix
 ```
 
-`npm run smoke` makes real model calls on your accounts: a one-round meeting with closing statements and two alignment maps, about nine short calls on Claude Haiku, a small Codex model and the smallest Antigravity model. Add `-- --chair codex` or `-- --chair antigravity` to have that invitee write the conclusion and the maps. `npm run smoke -- --detect` only lists the providers and models it finds.
+`npm run smoke` makes real model calls on your accounts: a one-round meeting with closing statements and two alignment maps, about nine short calls on Claude Haiku, a small Codex model and the smallest Antigravity model. Add `-- --chair codex` or `-- --chair antigravity` to have that invitee write the conclusion and the maps. `npm run smoke -- --detect` only lists the providers and models it finds. `npm run smoke -- --ollama` holds the same meeting on two open models through Ollama (`-- --ollama qwen3:14b,llama3.2` picks them; the first one chairs).
 
 | Path | Contents |
 | --- | --- |
 | `src/extension.ts` | Activation, commands, settings |
-| `src/providers/` | Finding the providers and running one turn on each (`claude.ts`, `codex.ts`, `antigravity.ts`, `vscodeLm.ts` for VS Code language models, `command.ts` for command-line tools, `fileTools.ts` for their read-only file tools) |
+| `src/providers/` | Finding the providers and running one turn on each (`claude.ts`, `codex.ts`, `antigravity.ts`, `vscodeLm.ts` for VS Code language models, `command.ts` for command-line tools, `fileTools.ts` for their read-only file tools, `ollama/` for open models: the API client, the server and downloads, the adapter and the catalogs) |
 | `src/meeting/session.ts` | The meeting engine: rounds, the queue, @mentions, pause, stop, retry, closing statements, the conclusion |
 | `src/meeting/prompts.ts` | System prompts and turn prompts |
 | `src/meeting/alignment.ts` | The alignment analyst's prompt and parsing its answer |
 | `src/meeting/store.ts`, `minutes.ts` | Saving meetings, exporting minutes |
-| `src/ui/` | The Dilemma view and its message handling |
+| `src/ui/` | The Dilemma view and its message handling; `openModels.ts` is the Models window's host side |
 | `src/shared/` | Types, character presets and helpers shared with the webview |
 | `webview/` | The chat (`main.ts`), slash commands (`commands.ts`), DOM helpers (`dom.ts`) and the alignment cards and charts (`alignment.ts`) |
 | `scripts/` | Engine tests, the smoke test and the UI preview |

@@ -1249,6 +1249,243 @@ body.drafting .chat-head {
   color: var(--muted);
 }
 
+/* ---------------------------------------------------------------- open models */
+
+.pop[data-kind='models'] {
+  max-height: min(80vh, 720px);
+}
+.models-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9em;
+}
+.models-status.warn {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+}
+.models-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+}
+.models-search:focus-within {
+  border-color: var(--focus);
+}
+.models-search .icon {
+  color: var(--muted);
+}
+.models-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--input-fg);
+  font: inherit;
+  outline: none;
+}
+.models-byname {
+  display: flex;
+  gap: 6px;
+}
+.models-byname input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+.models-list {
+  display: flex;
+  flex-direction: column;
+}
+.model-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.model-row:last-of-type {
+  border-bottom: 0;
+}
+.model-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.model-head.as-button {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.model-head.as-button > .icon {
+  transform: rotate(-90deg);
+  transition: transform 0.12s;
+  color: var(--muted);
+}
+.model-head.as-button.open > .icon {
+  transform: none;
+}
+.model-head.as-button:hover .model-name {
+  text-decoration: underline;
+}
+.model-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.model-id,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+.model-id {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.model-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.92em;
+}
+.model-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.88em;
+}
+.cap,
+.size-tag,
+.fit {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.82em;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.cap {
+  background: var(--code-bg);
+  color: var(--muted);
+}
+.cap.rec {
+  color: var(--link);
+}
+.size-tag {
+  border: 1px solid var(--outline-soft);
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.fit.fits {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+.fit.tight {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+.fit.too-large {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+}
+.variants {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 2px 20px;
+  padding-left: 10px;
+  border-left: 1px solid var(--outline-soft);
+}
+.variants > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--link);
+  text-decoration: none;
+}
+.variants > a .icon {
+  width: 13px;
+  height: 13px;
+}
+.variant {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+}
+.variant.disabled .variant-name {
+  color: var(--muted);
+}
+.variant-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 26px;
+}
+.installed {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ok);
+  font-size: 0.9em;
+}
+.installed .icon {
+  width: 14px;
+  height: 14px;
+}
+.dl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88em;
+}
+.dl .bar {
+  flex: 1;
+  height: 4px;
+  min-width: 60px;
+  border-radius: 2px;
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.dl .bar > span {
+  display: block;
+  height: 100%;
+  background: var(--vscode-progressBar-background, var(--link));
+  transition: width 0.25s;
+}
+.dl-text {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.dl.error .dl-text {
+  flex: 1;
+  color: var(--error);
+  white-space: normal;
+}
+.note.error {
+  color: var(--error);
+}
+
 /* ---------------------------------------------------------------- alignment, in the chat */
 
 .align-card {

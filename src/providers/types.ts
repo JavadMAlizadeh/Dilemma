@@ -19,6 +19,11 @@ export interface TurnRequest {
   folders: string[];
   signal: AbortSignal;
   timeoutMs: number;
+  /**
+   * The answer must be one JSON value of this shape (a JSON Schema). Providers that can
+   * hold a model to a schema do (Ollama); the others go by the prompt alone.
+   */
+  jsonSchema?: object;
   onDelta?(text: string): void;
   /** The text streamed so far was a preamble; start over. */
   onReset?(): void;

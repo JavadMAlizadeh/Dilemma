@@ -4,6 +4,11 @@ import assert from 'node:assert/strict';
 import { parseAlignment } from '../src/meeting/alignment';
 import { createMeeting, renameAutoSeats } from '../src/meeting/factory';
 import { buildArgs, splitCommand } from '../src/providers/command';
+import { contextFor, effortsFor, ThinkFilter } from '../src/providers/ollama/adapter';
+import { hfToCatalog, hfVariants, parseLibrarySearch, parseLibraryTags, parseSize } from '../src/providers/ollama/catalog';
+import { ollamaUrl } from '../src/providers/ollama/client';
+import { friendlyPullError } from '../src/providers/ollama/service';
+import { fitOf, parsePullName, prettyModelName, quantOf } from '../src/shared/models';
 import { withoutDuplicates } from '../src/providers/registry';
 import { initials, seatName } from '../src/shared/util';
 import { meetingToMarkdown } from '../src/meeting/minutes';
@@ -564,6 +569,126 @@ const tests: [string, () => Promise<void>][] = [
       assert.throws(() => splitCommand('bad "quote'));
       assert.deepEqual(buildArgs(['run', '{model}'], 'llama3.2', 'hi'), { args: ['run', 'llama3.2'], stdin: 'hi' });
       assert.deepEqual(buildArgs(['--model', '{model}', '-p', '{prompt}'], '', 'hi'), { args: ['-p', 'hi'], stdin: undefined });
+    },
+  ],
+  [
+    'open models: names, quantizations and what to pull',
+    async () => {
+      assert.equal(prettyModelName('qwen3:8b'), 'Qwen3 8B');
+      assert.equal(prettyModelName('llama3.2:latest'), 'Llama3.2');
+      assert.equal(prettyModelName('gemma3n:e4b'), 'Gemma3n E4B');
+      assert.equal(prettyModelName('hf.co/unsloth/Qwen3-8B-GGUF:Q4_K_M'), 'Qwen3-8B Q4_K_M');
+      assert.equal(prettyModelName('qwen4:35b-a3b'), 'Qwen4 35b-a3b');
+      assert.equal(quantOf('Qwen3.8-27B-UD-Q4_K_M.gguf'), 'UD-Q4_K_M');
+      assert.equal(quantOf('Qwen3.8-27B-Q8_0.gguf'), 'Q8_0');
+      assert.equal(quantOf('BF16/Qwen3.8-27B-BF16-00001-of-00002.gguf'), 'BF16');
+      assert.equal(quantOf('model.IQ3_XXS.gguf'), 'IQ3_XXS');
+      assert.equal(quantOf('Qwen3-8B.gguf'), undefined);
+      assert.equal(parsePullName(' qwen3:8b '), 'qwen3:8b');
+      assert.equal(parsePullName('hf.co/unsloth/Qwen3-8B-GGUF:Q4_K_M'), 'hf.co/unsloth/Qwen3-8B-GGUF:Q4_K_M');
+      assert.equal(parsePullName('https://huggingface.co/unsloth/Qwen3-8B-GGUF'), 'hf.co/unsloth/Qwen3-8B-GGUF');
+      assert.equal(parsePullName('https://huggingface.co/unsloth/Qwen3-8B-GGUF/blob/main/Qwen3-8B-Q5_K_M.gguf'), 'hf.co/unsloth/Qwen3-8B-GGUF:Q5_K_M');
+      assert.equal(parsePullName('https://ollama.com/library/gemma3'), 'gemma3');
+      assert.ok(typeof parsePullName('rm -rf /') !== 'string');
+      assert.ok(typeof parsePullName('') !== 'string');
+      const GB = 1024 ** 3;
+      assert.equal(fitOf(5 * GB, 36 * GB), 'fits');
+      assert.equal(fitOf(25 * GB, 36 * GB), 'tight');
+      assert.equal(fitOf(60 * GB, 36 * GB), 'too-large');
+      assert.equal(parseSize('3.2GB'), 3.2e9);
+      assert.equal(parseSize('815MB'), 815e6);
+    },
+  ],
+  [
+    'open models: reading the Ollama library and Hugging Face',
+    async () => {
+      const item = (name: string, badges: string, extra = '') =>
+        `<li class="x"><a href="/library/${name}" class="group"><h2 title="${name}"><span>${name}</span></h2><span title="Updated December 15, 2026">20h</span>` +
+        `<div>${badges}</div><p class="mt-1">The ${name} model &amp; friends.</p><span title="9,090,964 downloads">9.1M</span>${extra}</a></li>`;
+      const cap = (t: string) => `<span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 text-indigo-600">${t}</span>`;
+      const size = (t: string) => `<span  class="inline-flex items-center rounded-md bg-[#ddf4ff] px-2 text-blue-600">${t}</span>`;
+      const cloud = `<span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 text-cyan-600">cloud</span>`;
+      const html = item('qwen3.8', cap('tools') + cap('thinking') + size('27b')) + item('glm-5.3', cap('tools') + cloud) + item('embed-2', cap('embedding') + size('300m')) + item('qwen4', cap('vision'));
+      const found = parseLibrarySearch(html);
+      assert.deepEqual(found.map((f) => f.id), ['qwen3.8', 'qwen4'], 'cloud-only and embedding models are left out');
+      assert.deepEqual(found[0].capabilities, ['tools', 'thinking']);
+      assert.deepEqual(found[0].sizes, ['27b']);
+      assert.equal(found[0].downloads, 9090964);
+      assert.equal(found[0].description, 'The qwen3.8 model & friends.');
+
+      const tag = (name: string, digest: string, size: string, latest = false) =>
+        `<a href="/library/${name}" class="md:hidden flex"><span class="group-hover:underline">${name}</span>` +
+        (latest ? '<span class="ml-2 rounded-full">latest</span>' : '') +
+        `<span class="font-mono">${digest}</span> • ${size} • 256K context window  • <span>Text, Image input • 2 months ago</span></a>`;
+      const tags =
+        tag('bonsai-2:latest', 'c8b5462f8688', '3.2GB') + tag('bonsai-2:9b', 'c8b5462f8688', '3.2GB', true) + tag('bonsai-2:2b', '111111111111', '911MB') +
+        tag('bonsai-2:9b-q8_0', '222222222222', '9.9GB') + tag('bonsai-2:cloud', '333333333333', '-');
+      const variants = parseLibraryTags(tags, 'bonsai-2');
+      assert.deepEqual(variants.map((v) => v.label), ['2b', '9b', '9b-q8_0'], 'latest merges into 9b; cloud is dropped; precisions last');
+      assert.equal(variants[1].recommended, true);
+      assert.equal(variants[1].pull, 'bonsai-2:9b');
+      assert.equal(variants[2].more, true);
+      assert.equal(variants[0].detail, '256K context window · Text, Image input');
+
+      const files = [
+        { type: 'file', path: 'M-UD-Q4_K_M.gguf', size: 16e9 },
+        { type: 'file', path: 'M-Q8_0.gguf', size: 29e9 },
+        { type: 'file', path: 'BF16/M-BF16-00001-of-00002.gguf', size: 50e9 },
+        { type: 'file', path: 'BF16/M-BF16-00002-of-00002.gguf', size: 5e9 },
+        { type: 'file', path: 'mmproj-F16.gguf', size: 1e9 },
+        { type: 'file', path: 'imatrix_unsloth.gguf', size: 1e7 },
+        { type: 'file', path: 'MTP/mtp-M-Q4_0.gguf', size: 1e9 },
+        { type: 'file', path: 'README.md', size: 10 },
+      ];
+      const hv = hfVariants('owner/M-GGUF', files);
+      assert.deepEqual(hv.map((v) => v.label), ['UD-Q4_K_M', 'Q8_0', 'BF16']);
+      assert.equal(hv[0].pull, 'hf.co/owner/M-GGUF:UD-Q4_K_M');
+      assert.equal(hv[0].sizeBytes, 17e9, 'the vision projector is downloaded too');
+      assert.equal(hv[0].recommended, true);
+      assert.equal(hv[2].parts, 2);
+      assert.deepEqual(hfVariants('o/r', [{ type: 'file', path: 'r.gguf', size: 1e9 }]).map((v) => v.pull), ['hf.co/o/r']);
+      const hf = hfToCatalog([
+        { id: 'a/chat-GGUF', downloads: 5, tags: ['base_model:quantized:a/chat'] },
+        { id: 'a/embed-GGUF', pipeline_tag: 'feature-extraction' },
+        { id: 'a/vl-GGUF', pipeline_tag: 'image-text-to-text' },
+      ]);
+      assert.deepEqual(hf.map((x) => x.id), ['a/chat-GGUF', 'a/vl-GGUF']);
+      assert.equal(hf[0].description, 'GGUF of a/chat');
+      assert.deepEqual(hf[1].capabilities, ['vision']);
+    },
+  ],
+  [
+    'open models: turns (thinking, context size, server address, errors)',
+    async () => {
+      const run = (chunks: string[]) => {
+        let thought = 0;
+        const f = new ThinkFilter(() => thought++);
+        const out = chunks.map((c) => f.push(c)).join('') + f.flush();
+        return { out, thought };
+      };
+      assert.deepEqual(run(['<think>hmm', ' more</thi', 'nk>\n\nAnswer.']), { out: 'Answer.', thought: 1 });
+      assert.deepEqual(run(['  <thi', 'nk>x</think>Hi']), { out: 'Hi', thought: 1 });
+      assert.deepEqual(run(['Plain ', 'answer with <think> later']), { out: 'Plain answer with <think> later', thought: 0 });
+      assert.deepEqual(run(['<', 'b>bold</b>']), { out: '<b>bold</b>', thought: 0 });
+      assert.deepEqual(run(['<think>never closed']), { out: '', thought: 1 });
+
+      assert.equal(contextFor(3000, false, 131072, 0), 8192);
+      assert.equal(contextFor(60000, false, 131072, 0), 32768);
+      assert.equal(contextFor(60000, true, 131072, 0), 65536);
+      assert.equal(contextFor(60000, true, 32768, 0), 32768, 'never more than the model takes');
+      assert.equal(contextFor(60000, true, 32768, 16384), 16384, 'the setting wins');
+
+      const caps = (...c: string[]) => ({ capabilities: new Set(c) });
+      assert.deepEqual(effortsFor('qwen3:8b', caps('completion', 'thinking')), ['none', 'high']);
+      assert.deepEqual(effortsFor('gpt-oss:20b', caps('completion', 'thinking')), ['low', 'medium', 'high']);
+      assert.deepEqual(effortsFor('llama3.2', caps('completion', 'tools')), []);
+
+      assert.equal(ollamaUrl('', {}), 'http://127.0.0.1:11434');
+      assert.equal(ollamaUrl('', { OLLAMA_HOST: '0.0.0.0:11500' }), 'http://127.0.0.1:11500');
+      assert.equal(ollamaUrl('http://localhost:9000/', {}), 'http://localhost:9000');
+
+      assert.match(friendlyPullError('hf.co/o/r:BF16', 'pull model manifest: 400: {"error":"This tag is a sharded GGUF. Ollama does not yet support it."}'), /split into several files/);
+      assert.match(friendlyPullError('nope:1b', 'pull model manifest: file does not exist'), /no model called nope:1b/);
     },
   ],
 ];

@@ -50,10 +50,50 @@ const providers = [
     efforts: [], suggestedModel: 'gpt-6.2', suggestedEffort: '',
   },
   {
-    id: 'cli:ollama', label: 'Ollama', vendor: 'Command line', brand: 'Ollama', color: '#E5A00D', kind: 'command', fileAccess: false, available: false, error: 'ollama was not found.',
-    models: [{ id: '', label: 'Default' }, { id: 'llama3.2', label: 'llama3.2' }],
-    efforts: [], suggestedModel: 'llama3.2', suggestedEffort: '',
+    id: 'ollama', label: 'Ollama', vendor: 'Open models on this computer', brand: 'Ollama', color: '#E5A00D', kind: 'ollama', fileAccess: true, available: true, version: 'Ollama 0.32.1',
+    models: [
+      { id: 'qwen3:14b', label: 'qwen3:14b', name: 'Qwen3 14B', description: '14.8B · Q4_K_M · reads files · thinks', efforts: ['none', 'high'] },
+      { id: 'llama3.2:latest', label: 'llama3.2:latest', name: 'Llama3.2', description: '3.2B · Q4_K_M · reads files' },
+    ],
+    efforts: [], suggestedModel: 'qwen3:14b', suggestedEffort: '',
   },
+];
+
+const GB = 1024 ** 3;
+const modelsState = {
+  ollama: { installed: true, running: true, version: '0.32.1', url: 'http://127.0.0.1:11434', local: true },
+  memoryBytes: 36 * GB,
+  providerAdded: true,
+  installed: [
+    { name: 'qwen3:14b', label: 'Qwen3 14B', sizeBytes: 9.3 * GB, parameterSize: '14.8B', quantization: 'Q4_K_M', capabilities: ['completion', 'tools', 'thinking'], contextLength: 40960 },
+    { name: 'gemma4:26b', label: 'Gemma4 26B', sizeBytes: 17 * GB, parameterSize: '25.2B', quantization: 'Q4_K_M', capabilities: ['completion', 'tools', 'thinking', 'vision'], contextLength: 131072 },
+    { name: 'llama3.2:latest', label: 'Llama3.2', sizeBytes: 2 * GB, parameterSize: '3.2B', quantization: 'Q4_K_M', capabilities: ['completion', 'tools'], contextLength: 131072 },
+    { name: 'embeddinggemma:latest', label: 'Embeddinggemma', sizeBytes: 0.6 * GB, parameterSize: '307M', quantization: 'BF16', capabilities: ['embedding'] },
+  ],
+  downloads: [{ name: 'qwen4:35b-a3b', status: 'pulling 8e1f2a9c', completed: 13.4 * GB, total: 34.5 * GB }],
+};
+const libraryItems = [
+  { source: 'library', id: 'qwen4', description: "Qwen 4 is Alibaba's newest open model, fast and efficient, built for long, multi-step work like coding and agents.", capabilities: ['vision', 'tools', 'thinking'], sizes: ['35b-a3b'], downloads: 1471025, updated: 'December 15, 2026' },
+  { source: 'library', id: 'bonsai-2', description: 'Small open models for phones and laptops.', capabilities: ['vision', 'tools', 'thinking'], sizes: ['2b', '4b', '9b', '27b'], downloads: 301278, updated: 'October 2, 2026' },
+  { source: 'library', id: 'gemma3', description: 'The current, most capable model that runs on a single GPU.', capabilities: ['vision'], sizes: ['270m', '1b', '4b', '12b', '27b'], downloads: 29400000, updated: 'August 1, 2026' },
+];
+const bonsaiVariants = [
+  { pull: 'bonsai-2:2b', label: '2b', sizeBytes: 911e6, detail: '256K context window · Text, Image input' },
+  { pull: 'bonsai-2:4b', label: '4b', sizeBytes: 1.6e9, detail: '256K context window · Text, Image input' },
+  { pull: 'bonsai-2:9b', label: '9b', sizeBytes: 3.2e9, detail: '256K context window · Text, Image input', recommended: true },
+  { pull: 'bonsai-2:27b', label: '27b', sizeBytes: 27.5e9, detail: '256K context window · Text, Image input' },
+  { pull: 'bonsai-2:27b-q8_0', label: '27b-q8_0', sizeBytes: 31e9, detail: '256K context window · Text, Image input', more: true },
+];
+const hfItems = [
+  { source: 'hf', id: 'unsloth/Qwen4-35B-A3B-GGUF', description: 'GGUF of Qwen/Qwen4-35B-A3B', capabilities: ['vision'], sizes: [], downloads: 2400000, likes: 812 },
+  { source: 'hf', id: 'unsloth/Qwen3.8-27B-GGUF', description: 'GGUF of Qwen/Qwen3.8-27B', capabilities: [], sizes: [], downloads: 9454147, likes: 6233 },
+];
+const hfVariants = [
+  { pull: 'hf.co/unsloth/Qwen3.8-27B-GGUF:UD-IQ2_XXS', label: 'UD-IQ2_XXS', sizeBytes: 8.1e9 },
+  { pull: 'hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL', label: 'UD-Q3_K_XL', sizeBytes: 14.1e9 },
+  { pull: 'hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M', label: 'UD-Q4_K_M', sizeBytes: 17.5e9, recommended: true },
+  { pull: 'hf.co/unsloth/Qwen3.8-27B-GGUF:Q8_0', label: 'Q8_0', sizeBytes: 30e9 },
+  { pull: 'hf.co/unsloth/Qwen3.8-27B-GGUF:BF16', label: 'BF16', sizeBytes: 55.6e9, parts: 2 },
 ];
 
 const presets = [
@@ -248,6 +288,36 @@ const scenarios = {
     after: [],
     click: ['.tool[aria-label^="Providers"]'],
   },
+  'pop-models': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openModels' }],
+    replies: { modelsOpen: { type: 'models', state: modelsState } },
+  },
+  'pop-models-library': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openModels' }],
+    replies: {
+      modelsOpen: { type: 'models', state: modelsState },
+      modelSearch: { type: 'catalog', source: 'library', query: '', items: libraryItems },
+      modelVariants: { type: 'variants', source: 'library', id: 'bonsai-2', items: bonsaiVariants },
+    },
+    click: ['.pop .segmented button:nth-child(2)', '.pop .model-row:nth-child(2) .model-head'],
+  },
+  'pop-models-hf': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openModels' }],
+    replies: {
+      modelsOpen: { type: 'models', state: { ...modelsState, downloads: [{ name: 'hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL', status: 'pulling 1a2b', completed: 4.2e9, total: 14.1e9 }] } },
+      modelSearch: { type: 'catalog', source: 'hf', query: '', items: hfItems },
+      modelVariants: { type: 'variants', source: 'hf', id: 'unsloth/Qwen3.8-27B-GGUF', items: hfVariants, note: 'Ollama can’t download a quantization that is split into parts; pick a single-file one.' },
+    },
+    click: ['.pop .segmented button:nth-child(3)', '.pop .model-row:nth-child(2) .model-head'],
+  },
+  'pop-models-missing': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openModels' }],
+    replies: { modelsOpen: { type: 'models', state: { ...modelsState, ollama: { installed: false, running: false, url: 'http://127.0.0.1:11434', local: true }, installed: [], downloads: [] } } },
+  },
   slash: {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
     after: [],
@@ -273,11 +343,13 @@ for (const [name, sc] of Object.entries(scenarios)) {
     getState() { return undefined; },
     setState() {},
     postMessage(msg) {
+      const reply = scenario.replies && scenario.replies[msg.type];
+      if (reply) setTimeout(() => window.postMessage(msg.query !== undefined ? { ...reply, query: msg.query } : reply, '*'), 30);
       if (msg.type === 'ready') {
         setTimeout(() => {
           window.postMessage(scenario.init, '*');
           for (const m of scenario.after) setTimeout(() => window.postMessage(m, '*'), 20);
-          (scenario.click || []).forEach((sel, i) => setTimeout(() => document.querySelector(sel)?.click(), 60 + i * 40));
+          (scenario.click || []).forEach((sel, i) => setTimeout(() => document.querySelector(sel)?.click(), 120 + i * 120));
           if (scenario.type) setTimeout(() => {
             const ta = document.querySelector('.composer-input');
             ta.focus();

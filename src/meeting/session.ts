@@ -16,6 +16,7 @@ import type {
 import {
   ANALYST_SYSTEM_PROMPT,
   alignmentPrompt,
+  alignmentSchema,
   analystOf,
   meetingAtStage,
   parseAlignment,
@@ -628,6 +629,7 @@ export class MeetingSession {
       const res = await this.deps.runTurn(analyst.provider, {
         systemPrompt: ANALYST_SYSTEM_PROMPT,
         prompt: alignmentPrompt(m, stage, limits.maxTranscriptChars),
+        jsonSchema: alignmentSchema(m, stage),
         model: analyst.model ?? '',
         effort: analyst.effort ?? '',
         cwd: this.deps.neutralCwd(),

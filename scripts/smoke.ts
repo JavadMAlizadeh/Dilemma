@@ -2,13 +2,17 @@
 // real meeting through the engine with cheap models.
 //   npm run smoke                 full meeting (1 round, closing statements, conclusion)
 //   npm run smoke -- --detect     only list providers and models
+//   npm run smoke -- --ollama [model,model]   the same meeting with open models through Ollama
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createMeeting } from '../src/meeting/factory';
 import { meetingToMarkdown } from '../src/meeting/minutes';
 import { MeetingSession } from '../src/meeting/session';
+import { OllamaAdapter, ollamaProviderConfig } from '../src/providers/ollama/adapter';
+import { OllamaService } from '../src/providers/ollama/service';
 import { ProviderRegistry } from '../src/providers/registry';
+import { PARTICIPANT_COLORS, PERSONA_PRESETS } from '../src/shared/presets';
 import type { Logger, ProviderSettings } from '../src/providers/types';
 
 const log: Logger = {
@@ -17,6 +21,9 @@ const log: Logger = {
   error: (m) => console.log(`  ✗ ${m}`),
 };
 
+const useOllama = process.argv.includes('--ollama');
+const ollama = new OllamaService(() => ({ url: '', path: '', contextLength: 0, keepAlive: '5m' }), log);
+
 const settings = (): ProviderSettings => ({
   paths: { claude: '', codex: '', antigravity: '' },
   extraModels: { claude: [], codex: [], antigravity: [] },
@@ -24,8 +31,8 @@ const settings = (): ProviderSettings => ({
   codexIsolateUserConfig: true,
   antigravityCleanUp: true,
   extensionPaths: {},
-  custom: [],
-  hidden: [],
+  custom: useOllama ? [ollamaProviderConfig()] : [],
+  hidden: useOllama ? ['claude', 'codex', 'antigravity'] : [],
 });
 
 const CHEAP: Record<string, { model: string; effort: string }> = {
@@ -35,7 +42,7 @@ const CHEAP: Record<string, { model: string; effort: string }> = {
 };
 
 async function main(): Promise<void> {
-  const registry = new ProviderRegistry(settings, log);
+  const registry = new ProviderRegistry(settings, log, { ollama: (cfg, i, l) => new OllamaAdapter(cfg, i, ollama, l) });
   const infos = await registry.info();
   for (const p of infos) {
     console.log(`${p.available ? '✓' : '✗'} ${p.label} ${p.version ?? ''} ${p.binaryPath ?? p.error ?? ''}`);
@@ -52,7 +59,21 @@ async function main(): Promise<void> {
     agenda: 'Should our 3-person startup write the backend of its MVP in Rust or in TypeScript?',
     context: 'Two of us know TypeScript well; one knows some Rust. The MVP must ship in 8 weeks.',
   });
-  for (const p of meeting.participants) if (p.provider) Object.assign(p, CHEAP[p.provider]);
+  for (const p of meeting.participants) if (p.provider && CHEAP[p.provider]) Object.assign(p, CHEAP[p.provider]);
+  if (useOllama) {
+    // Two open models at the table: the ones named after --ollama, or the first two installed.
+    const named = process.argv[process.argv.indexOf('--ollama') + 1];
+    const info = infos.find((p) => p.id === 'ollama');
+    const ids = named && !named.startsWith('--') ? named.split(',') : (info?.models ?? []).slice(0, 2).map((m) => m.id);
+    const first = meeting.participants.find((p) => p.kind === 'ai')!;
+    meeting.participants = meeting.participants.filter((p) => p.kind === 'human');
+    ids.forEach((model, i) => {
+      const preset = PERSONA_PRESETS[i];
+      const efforts = info?.models.find((m) => m.id === model)?.efforts ?? [];
+      meeting.participants.push({ ...first, id: `p-${i}`, name: `${preset.name} (${model})`, role: preset.role, persona: preset.persona, model, effort: efforts.includes('none') ? 'none' : '', color: PARTICIPANT_COLORS[i] });
+    });
+    meeting.settings.chairId = 'p-0';
+  }
   meeting.settings.pauseAfterRound = false;
   meeting.settings.responseLength = 'brief';
   meeting.settings.closingStatements = true;
@@ -109,7 +130,8 @@ async function main(): Promise<void> {
   const alignmentOk = snaps.length >= 2 && snaps.every((s) => !s.error);
   console.log('\n' + meetingToMarkdown(meeting));
   // Give fire-and-forget cleanups (Antigravity deletes each turn's conversation) time to finish.
-  await new Promise((r) => setTimeout(r, 4000));
+  await new Promise((r) => setTimeout(r, useOllama ? 0 : 4000));
+  ollama.dispose();
   process.exit(meeting.status === 'concluded' && !errors.length && alignmentOk ? 0 : 1);
 }
 

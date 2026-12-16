@@ -8,6 +8,8 @@ import { SessionManager } from './meeting/sessions';
 import { MeetingStore } from './meeting/store';
 import { splitCommand } from './providers/command';
 import { expandHome, which } from './providers/binaries';
+import { OLLAMA_PROVIDER_ID, OllamaAdapter, ollamaProviderConfig } from './providers/ollama/adapter';
+import { OllamaService, type OllamaSettings } from './providers/ollama/service';
 import { childEnv, runProcess } from './providers/process';
 import { ProviderRegistry } from './providers/registry';
 import type { Logger, ProviderSettings } from './providers/types';
@@ -15,6 +17,7 @@ import { languageModelVendors, vendorLabel, VsCodeLmAdapter } from './providers/
 import { BUILTIN_PROVIDER_IDS, type Attachment, type BuiltinProviderId, type CustomProviderConfig, type Meeting, type ProviderInfo } from './shared/types';
 import { PROVIDER_META } from './shared/presets';
 import { relativeTime, statusText } from './ui/format';
+import { OpenModels } from './ui/openModels';
 import { attachmentFromEditor, EditorTracker, MeetingView } from './ui/panel';
 
 let sessionsRef: SessionManager | undefined;
@@ -31,9 +34,21 @@ function readCustomProviders(): CustomProviderConfig[] {
     } else if (o.kind === 'command' && typeof o.command === 'string' && o.command.trim()) {
       const models = Array.isArray(o.models) ? o.models.filter((m): m is string => typeof m === 'string' && m.trim() !== '') : [];
       out.push({ id: o.id, kind: 'command', label: o.label.trim(), command: o.command.trim(), models, color: validColor(o.color) });
+    } else if (o.kind === 'ollama' && !out.some((c) => c.kind === 'ollama')) {
+      out.push({ id: o.id, kind: 'ollama', label: o.label.trim(), color: validColor(o.color) });
     }
   }
   return out;
+}
+
+function readOllamaSettings(): OllamaSettings {
+  const c = vscode.workspace.getConfiguration('dilemma');
+  return {
+    url: (c.get<string>('ollama.url') ?? '').trim(),
+    path: (c.get<string>('ollama.path') ?? '').trim(),
+    contextLength: Math.max(0, Math.round(c.get<number>('ollama.contextLength', 0) || 0)),
+    keepAlive: (c.get<string>('ollama.keepAlive') ?? '10m').trim(),
+  };
 }
 
 /** Built-in providers the user removed. */
@@ -102,9 +117,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const storageDir = context.globalStorageUri.fsPath;
   const store = new MeetingStore(path.join(storageDir, 'meetings'), log);
   await store.load();
+  const ollama = new OllamaService(readOllamaSettings, log);
   const registry = new ProviderRegistry(readProviderSettings, log, {
     vscode: (cfg, i, l) => new VsCodeLmAdapter(cfg, i, l),
+    ollama: (cfg, i, l) => new OllamaAdapter(cfg, i, ollama, l),
   });
+  const openModels = new OpenModels(
+    ollama,
+    {
+      providerAdded: () => readCustomProviders().some((c) => c.kind === 'ollama'),
+      addProvider: async () => {
+        const current = readCustomProviders();
+        if (current.some((c) => c.kind === 'ollama')) return;
+        log.info('Adding Ollama to the providers.');
+        await saveCustomProviders([...current, ollamaProviderConfig()]);
+      },
+    },
+    log,
+  );
   /** The last provider list, for labels outside the view. */
   let knownProviders: ProviderInfo[] = [];
   const providerInfo = async (force = false) => (knownProviders = await registry.info(force));
@@ -136,13 +166,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     return fresh;
   }
 
-  const view = new MeetingView(context.extensionUri, store, sessions, registry, editors, log, context.globalState, newDraft);
+  const view = new MeetingView(context.extensionUri, store, sessions, registry, editors, log, context.globalState, newDraft, openModels);
+  // A download finished or a model was deleted: the Ollama invitees' model lists change.
+  const offModels = ollama.onChange((what) => {
+    if (what !== 'models') return;
+    registry.invalidate();
+    void view.providersChanged();
+  });
 
   context.subscriptions.push(
     channel,
     sessions,
     editors,
     view,
+    openModels,
+    { dispose: offModels },
     vscode.window.registerWebviewViewProvider(MeetingView.viewId, view, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration('dilemma')) return;
@@ -197,7 +235,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     await view.show(meeting.id);
     if (!providers.some((p) => p.available)) {
       const choice = await vscode.window.showWarningMessage(
-        "Dilemma couldn't find any provider. Install and sign in to Claude Code, Codex or Antigravity, or add another provider in the Dilemma view.",
+        "Dilemma couldn't find any provider. Install and sign in to Claude Code, Codex or Antigravity, download an open model (Dilemma: Open Models), or add another provider in the Dilemma view.",
         'Check Providers',
       );
       if (choice) await vscode.commands.executeCommand('dilemma.checkProviders');
@@ -346,6 +384,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   register('dilemma.showLog', () => channel.show());
 
   register('dilemma.addProvider', () => addProvider());
+  register('dilemma.openModels', () => view.openModels());
   register('dilemma.manageProvider', (arg?: unknown) => manageProvider(typeof arg === 'string' ? arg : undefined));
   register('dilemma.signIn', (arg?: unknown) => typeof arg === 'string' && signIn(arg));
   register('dilemma.signOut', (arg?: unknown) => typeof arg === 'string' && signOut(arg));
@@ -385,6 +424,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           vscode.commands.executeCommand('workbench.action.openAccountsMenu').then(undefined, () =>
             vscode.window.showInformationMessage('Sign in from the Accounts menu at the bottom of the Activity Bar, then check again.'),
           ) });
+    }
+    if (p.kind === 'ollama') {
+      items.push({ label: '$(cloud-download) Models…', detail: 'Download, see or delete open models.', run: () => view.openModels() });
     }
     items.push(
       { label: '$(refresh) Check again', run: () => recheckProviders() },
@@ -467,7 +509,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   /** Adds a brand: chat models VS Code offers (GitHub Copilot...), or a command-line tool. */
   async function addProvider(): Promise<void> {
     const current = readCustomProviders();
-    type Item = vscode.QuickPickItem & { action?: 'vendor' | 'command' | 'settings' | 'restore'; vendor?: string };
+    type Item = vscode.QuickPickItem & { action?: 'vendor' | 'command' | 'settings' | 'restore' | 'ollama'; vendor?: string };
     const vendors = await languageModelVendors().catch((err) => {
       log.warn(`Could not list VS Code language models: ${String(err)}`);
       return new Map<string, vscode.LanguageModelChat[]>();
@@ -501,6 +543,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       });
     }
     items.push(
+      { label: 'Open models on this computer', kind: vscode.QuickPickItemKind.Separator },
+      {
+        label: '$(cloud-download) Open models (Ollama)…',
+        description: current.some((c) => c.kind === 'ollama') ? 'added' : undefined,
+        detail: 'Download Qwen, Llama, Gemma, Mistral, DeepSeek and thousands more from Ollama’s library or Hugging Face, and run them here. No account or key.',
+        action: 'ollama',
+      },
       { label: 'Anything else', kind: vscode.QuickPickItemKind.Separator },
       {
         label: '$(terminal) Command-line tool…',
@@ -517,6 +566,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!pick?.action) return;
     if (pick.action === 'restore' && pick.vendor) {
       await saveHiddenProviders(hidden.filter((id) => id !== pick.vendor));
+      return;
+    }
+    if (pick.action === 'ollama') {
+      await view.openModels();
       return;
     }
     if (pick.action === 'settings') {
@@ -595,7 +648,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const builtins = BUILTIN_PROVIDER_IDS.filter((b) => !hidden.includes(b));
     const all = [
       ...builtins.map((b) => ({ id: b as string, label: PROVIDER_META[b].label, description: 'Built in' })),
-      ...current.map((c) => ({ id: c.id, label: c.label, description: c.kind === 'vscode' ? 'VS Code language models' : c.command })),
+      ...current.map((c) => ({
+        id: c.id,
+        label: c.label,
+        description: c.kind === 'vscode' ? 'VS Code language models' : c.kind === 'ollama' ? 'Open models on this computer' : c.command,
+      })),
     ];
     if (!id) {
       const pick = await vscode.window.showQuickPick(all, { title: 'Remove a provider from Dilemma' });
@@ -611,7 +668,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         modal: true,
         detail:
           'Invitees that use it will need another provider before their next meeting. Past meetings are kept.' +
-          (builtin ? ' Add provider brings it back.' : ''),
+          (builtin ? ' Add provider brings it back.' : '') +
+          (id === OLLAMA_PROVIDER_ID ? ' The models stay downloaded in Ollama; opening Models adds it back.' : ''),
       },
       'Remove',
     );

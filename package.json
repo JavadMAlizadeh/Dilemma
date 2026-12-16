@@ -1,7 +1,7 @@
 {
   "name": "dilemma",
   "displayName": "Dilemma",
-  "description": "Round-table meetings with Claude Code, Codex and Antigravity models. Give each invitee a character, argue your dilemma out critically, and leave with a conclusion.",
+  "description": "Round-table meetings with Claude Code, Codex, Antigravity and open models. Give each invitee a character, argue your dilemma out critically, and leave with a conclusion.",
   "version": "0.3.0",
   "publisher": "dilemma",
   "license": "UNLICENSED",
@@ -26,7 +26,10 @@
     "meeting",
     "debate",
     "multi-agent",
-    "decision"
+    "decision",
+    "ollama",
+    "open models",
+    "local models"
   ],
   "icon": "media/icon.png",
   "main": "./dist/extension.js",
@@ -106,6 +109,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "dilemma.openModels",
+        "title": "Open Models…",
+        "category": "Dilemma",
+        "icon": "$(cloud-download)"
+      },
+      {
         "command": "dilemma.removeProvider",
         "title": "Remove Provider…",
         "category": "Dilemma"
@@ -152,6 +161,11 @@
         },
         {
           "command": "dilemma.addProvider",
+          "when": "view == dilemma.meetings",
+          "group": "more@0"
+        },
+        {
+          "command": "dilemma.openModels",
           "when": "view == dilemma.meetings",
           "group": "more@0"
         },
@@ -273,10 +287,33 @@
           "default": true,
           "description": "Delete the Antigravity conversation each meeting turn creates, so meetings don't fill your Antigravity history."
         },
+        "dilemma.ollama.url": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Address of the Ollama server that runs open models. Leave empty for `OLLAMA_HOST`, or Ollama's default `http://127.0.0.1:11434`. Dilemma starts the server itself when it is on this computer and not running."
+        },
+        "dilemma.ollama.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to the `ollama` program. Leave empty to look on `PATH` and where the Ollama installers put it."
+        },
+        "dilemma.ollama.contextLength": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "Context window (in tokens) for open-model turns. `0` sizes it to each turn's prompt, up to what the model supports. A larger window holds more of the meeting but needs more memory."
+        },
+        "dilemma.ollama.keepAlive": {
+          "type": "string",
+          "default": "10m",
+          "markdownDescription": "How long Ollama keeps a model loaded after a turn, e.g. `10m`, `1h`, or `0` to unload it at once. Keeping it loaded makes the next turn start sooner."
+        },
         "dilemma.customProviders": {
           "type": "array",
           "default": [],
-          "markdownDescription": "Providers you added with **Dilemma: Add Provider…** (or the + in the provider bar). `kind` is `vscode` for chat models VS Code offers (GitHub Copilot and other extensions; set `vendor`, e.g. `copilot`) or `command` for a command-line tool (set `command`; `{model}` becomes the invitee's model and `{prompt}` the prompt, which otherwise goes to stdin; `models` lists the model ids to offer).",
+          "markdownDescription": "Providers you added with **Dilemma: Add Provider…** (or the + in the provider bar). `kind` is `vscode` for chat models VS Code offers (GitHub Copilot and other extensions; set `vendor`, e.g. `copilot`), `ollama` for open models on this computer (added for you by **Dilemma: Open Models…**), or `command` for a command-line tool (set `command`; `{model}` becomes the invitee's model and `{prompt}` the prompt, which otherwise goes to stdin; `models` lists the model ids to offer).",
           "items": {
             "type": "object",
             "required": [
@@ -293,7 +330,8 @@
                 "type": "string",
                 "enum": [
                   "vscode",
-                  "command"
+                  "command",
+                  "ollama"
                 ]
               },
               "label": {
