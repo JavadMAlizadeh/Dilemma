@@ -128,14 +128,16 @@ function icon(name: keyof typeof ICONS): HTMLElement {
   return span;
 }
 
+/** The Dilemma mark (media/logo.png) in the theme's text color. */
 function logo(small = false): HTMLElement {
   const span = document.createElement('span');
   span.className = small ? 'logo small' : 'logo';
-  span.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true">
-    <circle cx="32" cy="32" r="12.5" fill="none" stroke="currentColor" stroke-width="3.5"/>
-    <path d="M32 37.5v-4.5m0 0-4.5-5m4.5 5 4.5-5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="32" cy="9" r="6" fill="#D97757"/><circle cx="55" cy="32" r="6" fill="#10A37F"/>
-    <circle cx="32" cy="55" r="6" fill="#4285F4"/><circle cx="9" cy="32" r="6" fill="#A371F7"/></svg>`;
+  span.innerHTML = `<svg viewBox="239.5 239.5 440 440" aria-hidden="true">
+    <circle cx="448.5" cy="470.5" r="130" fill="currentColor"/>
+    <g fill="none" stroke="currentColor" stroke-width="15.5">
+      <circle cx="606.5" cy="312.5" r="65.25"/><circle cx="317.5" cy="340" r="26.25"/>
+      <circle cx="299.5" cy="619.5" r="52.25"/><circle cx="588.5" cy="610.5" r="39.25"/>
+    </g></svg>`;
   return span;
 }
 

@@ -5,7 +5,7 @@ webview/**
 scripts/**
 out/**
 dist-vsix/**
-media/icon.svg
+media/logo.png
 **/*.map
 **/*.ts
 esbuild.mjs
