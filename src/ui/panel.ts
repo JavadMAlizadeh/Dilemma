@@ -258,14 +258,14 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
   }
 
   /** Shows a meeting in the view, and brings the view forward. */
-  async show(id: string, reveal = true): Promise<void> {
+  async show(id: string, reveal = true, keepPage = false): Promise<void> {
     if (!this.store.get(id)) {
       void vscode.window.showErrorMessage('That meeting no longer exists.');
       return;
     }
     this.select(id);
     if (reveal) await vscode.commands.executeCommand(`${MeetingView.viewId}.focus`);
-    if (this.ready) await this.sendInit();
+    if (this.ready) await this.sendInit(keepPage);
   }
 
   private lastCheck = 0;
@@ -336,7 +336,7 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
     else this.select((await this.newDraft()).id);
   }
 
-  private async sendInit(): Promise<void> {
+  private async sendInit(keepPage = false): Promise<void> {
     const id = this.currentId;
     const m = id ? this.store.get(id) : undefined;
     const session = id ? this.sessions.get(id) : undefined;
@@ -359,6 +359,7 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
       state: session.state,
       hasWorkspace: !!vscode.workspace.workspaceFolders?.length,
       live: session.liveTurn,
+      keepPage: keepPage || undefined,
     });
   }
 

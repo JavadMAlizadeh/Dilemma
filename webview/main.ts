@@ -192,6 +192,11 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       hasWorkspace = msg.hasWorkspace;
       live = msg.live ? { ...msg.live } : undefined;
       if (switched && msg.meeting.id !== openedFromPage) openedFromPage = undefined;
+      // Showing a meeting (the + in the title bar, a new or duplicated meeting) leaves the Meetings page.
+      if (!msg.keepPage) {
+        meetingsPage = false;
+        selecting = undefined;
+      }
       if (switched || !els) {
         notices = [];
         outgoing = [];

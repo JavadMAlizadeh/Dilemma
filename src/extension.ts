@@ -305,7 +305,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         sessions.disposeSession(m.id);
         await store.delete(m.id);
       }
-      if (wasShown) await view.show((await newDraft()).id, false);
+      if (wasShown) await view.show((await newDraft()).id, false, true);
       return;
     }
     const m = await pickMeeting(arg, 'Delete which meeting?');
@@ -319,7 +319,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const wasShown = view.current === m.id;
     sessions.disposeSession(m.id);
     await store.delete(m.id);
-    if (wasShown) await view.show((await newDraft()).id, false);
+    if (wasShown) await view.show((await newDraft()).id, false, true);
   });
 
   register('dilemma.checkProviders', async () => {

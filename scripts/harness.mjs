@@ -335,6 +335,12 @@ const scenarios = {
     replies: { history: { type: 'history', items: historyItems } },
     click: ['.mp-row:nth-child(1)'],
   },
+  'pop-history-new': {
+    // The + in the title bar while the Meetings page is open: the host shows the (same) blank draft again.
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openHistory' }, { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true }],
+    replies: { history: { type: 'history', items: historyItems } },
+  },
   'pop-models-library': {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
     after: [{ type: 'openModels' }],

@@ -356,6 +356,8 @@ export type HostToWebview =
       hasWorkspace: boolean;
       /** The turn being spoken right now, so a reopened view can show it. */
       live?: LiveTurn;
+      /** Leave the Meetings page open (a meeting deleted from it was replaced); otherwise showing a meeting closes it. */
+      keepPage?: boolean;
     }
   | { type: 'meeting'; meeting: Meeting }
   | { type: 'state'; state: SessionState }
