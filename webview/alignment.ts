@@ -267,7 +267,7 @@ function positionsCard(snaps: AlignmentSnapshot[], order: Map<string, { index: n
       ]);
       return cell;
     });
-    return h('tr', null, h('th', { class: 'who', scope: 'row' }, deps.avatar(p), h('span', null, p.name)), ...cells);
+    return h('tr', null, h('th', { class: 'who', scope: 'row' }, deps.avatar(p), h('span', { class: 'who-name', title: p.name }, p.name)), ...cells);
   });
 
   return h(
@@ -317,7 +317,7 @@ function stageDetail(s: AlignmentSnapshot, order: Map<string, { index: number; l
     ),
   );
   for (const a of placed) {
-    const tr = h('tr', null, h('th', { class: 'who', scope: 'row' }, deps.avatar(a), h('span', null, a.name)));
+    const tr = h('tr', null, h('th', { class: 'who', scope: 'row' }, deps.avatar(a), h('span', { class: 'who-name', title: a.name }, a.name)));
     for (const b of placed) {
       if (a.id === b.id) {
         tr.append(h('td', { class: 'self', 'aria-label': 'same person' }));
@@ -407,7 +407,7 @@ function stageDetail(s: AlignmentSnapshot, order: Map<string, { index: number; l
             const row = h(
               'div',
               { class: 'meter', tabindex: 0 },
-              h('span', { class: 'meter-name' }, deps.avatar(p), h('span', null, p?.name ?? '?')),
+              h('span', { class: 'meter-name' }, deps.avatar(p), h('span', { class: 'meter-who', title: p?.name }, p?.name ?? '?')),
               h('span', { class: 'meter-track' }, h('span', { class: 'meter-fill', style: { width: `${Math.max(d.score, 1)}%` } })),
               h('span', { class: 'meter-value' }, String(d.score)),
             );
@@ -523,7 +523,7 @@ export function stageCard(stage: string, ctx: AlignContext, deps: AlignDeps, wid
           return h(
             'div',
             { class: 'meter' },
-            h('span', { class: 'meter-name' }, deps.avatar(p), h('span', null, p?.name ?? '?')),
+            h('span', { class: 'meter-name' }, deps.avatar(p), h('span', { class: 'meter-who', title: p?.name }, p?.name ?? '?')),
             h('span', { class: 'meter-track' }, h('span', { class: 'meter-fill', style: { width: `${Math.max(d.score, 1)}%` } })),
             h('span', { class: 'meter-value' }, String(d.score)),
           );

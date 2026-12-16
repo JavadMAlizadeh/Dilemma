@@ -1,6 +1,6 @@
 // Open models on this computer, through Ollama.
 
-import { prettyModelName } from '../../shared/models';
+import { isCloudName, prettyCloudName, prettyModelName } from '../../shared/models';
 import { CUSTOM_PROVIDER_COLORS } from '../../shared/presets';
 import type { CustomProviderConfig, ModelOption } from '../../shared/types';
 import { readOnlyFileTools } from '../fileTools';
@@ -169,15 +169,19 @@ export class OllamaAdapter implements ProviderAdapter {
     }
     const version = await client.version();
     const models = await this.ollama.installed().catch(() => []);
-    if (!models.some(isChat)) {
-      return { available: false, version: version ? `Ollama ${version}` : undefined, error: 'No models downloaded yet. Open Models (/models) to download one.' };
+    if (!models.some(isChat) && !this.ollama.settings().cloudModels.length) {
+      return {
+        available: false,
+        version: version ? `Ollama ${version}` : undefined,
+        error: 'No models downloaded yet. Open Models (/models) to download one, or add a cloud model.',
+      };
     }
     return { available: true, version: version ? `Ollama ${version}` : undefined, binaryPath: this.ollama.binary() };
   }
 
   async listModels(): Promise<ModelOption[]> {
     const models = await this.ollama.installed().catch(() => []);
-    return models.filter(isChat).map((m) => {
+    const local = models.filter(isChat).map((m) => {
       const caps = new Set(m.capabilities);
       const info: ModelInfo = { capabilities: caps, contextLength: m.contextLength };
       const facts = [m.parameterSize, m.quantization, caps.has('tools') ? 'reads files' : "can't open files", caps.has('thinking') ? 'thinks' : '', caps.has('vision') ? 'vision' : '']
@@ -192,6 +196,28 @@ export class OllamaAdapter implements ProviderAdapter {
         fileAccess: caps.size ? caps.has('tools') : undefined,
       };
     });
+    return [...local, ...(await this.cloudModels())];
+  }
+
+  /** The cloud models added to Dilemma: no download, they run on Ollama's servers. */
+  private async cloudModels(): Promise<ModelOption[]> {
+    const names = this.ollama.settings().cloudModels.filter(isCloudName);
+    return Promise.all(
+      names.map(async (name): Promise<ModelOption> => {
+        // "cloud" stands in for a digest, so the lookup is cached like a download's.
+        const info = await this.ollama.modelInfo(name, 'cloud').catch(() => undefined);
+        const caps = info?.capabilities ?? new Set<string>();
+        const facts = ["runs on Ollama's servers", caps.has('tools') ? 'reads files' : '', caps.has('thinking') ? 'thinks' : ''].filter(Boolean).join(' · ');
+        return {
+          id: name,
+          label: name,
+          name: prettyCloudName(name),
+          description: facts,
+          efforts: info ? effortsFor(name, info) : [],
+          fileAccess: caps.size ? caps.has('tools') : undefined,
+        };
+      }),
+    );
   }
 
   suggested(models: ModelOption[]): { model: string; effort: string } {
@@ -201,6 +227,11 @@ export class OllamaAdapter implements ProviderAdapter {
 
   async runTurn(_bin: string, req: TurnRequest): Promise<TurnResult> {
     if (!req.model) throw new TurnError('Pick an Ollama model for this invitee.');
+    const cloud = isCloudName(req.model);
+    const missing = (model: string) =>
+      cloud
+        ? `Ollama's cloud no longer offers ${model}. Remove it in Models (/models) → Cloud, and pick another model.`
+        : `${model} isn't downloaded. Open Models (/models) to download it, or pick another model.`;
     const abort = new AbortController();
     const onAbort = () => abort.abort();
     req.signal.addEventListener('abort', onAbort, { once: true });
@@ -211,14 +242,17 @@ export class OllamaAdapter implements ProviderAdapter {
     }, req.timeoutMs);
     try {
       const client = await this.ollama.ensureRunning();
-      const info = await this.ollama.modelInfo(req.model);
-      if (!info) throw new TurnError(`${req.model} isn't downloaded. Open Models (/models) to download it, or pick another model.`);
+      const info = await this.ollama.modelInfo(req.model, cloud ? 'cloud' : undefined);
+      if (!info) throw new TurnError(missing(req.model));
       const tools = req.folders.length && info.capabilities.has('tools') ? readOnlyFileTools(req.folders) : [];
-      const numCtx = contextFor(req.systemPrompt.length + req.prompt.length, tools.length > 0, info.contextLength, this.ollama.settings().contextLength);
+      // A cloud model runs with its full context on Ollama's servers; there is nothing to load here.
+      const numCtx = cloud ? undefined : contextFor(req.systemPrompt.length + req.prompt.length, tools.length > 0, info.contextLength, this.ollama.settings().contextLength);
       const think = thinkFor(req.effort, req.model, info);
-      const loaded = await client.running().catch(() => [] as string[]);
-      if (!loaded.includes(req.model)) req.onActivity?.('loading the model');
-      this.log.info(`Ollama turn: model=${req.model} ctx=${numCtx} think=${think ?? 'default'} tools=${tools.length > 0}`);
+      if (!cloud) {
+        const loaded = await client.running().catch(() => [] as string[]);
+        if (!loaded.includes(req.model)) req.onActivity?.('loading the model');
+      }
+      this.log.info(`Ollama turn: model=${req.model} ctx=${numCtx ?? 'cloud'} think=${think ?? 'default'} tools=${tools.length > 0}`);
 
       const messages: ChatMessage[] = [
         { role: 'system', content: req.systemPrompt },
@@ -237,8 +271,8 @@ export class OllamaAdapter implements ProviderAdapter {
             model: req.model,
             messages,
             tools: offerTools ? tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })) : undefined,
-            options: { num_ctx: numCtx },
-            keep_alive: this.ollama.settings().keepAlive || undefined,
+            options: numCtx ? { num_ctx: numCtx } : undefined,
+            keep_alive: cloud ? undefined : this.ollama.settings().keepAlive || undefined,
             think,
             format: req.jsonSchema,
           },
@@ -296,9 +330,12 @@ export class OllamaAdapter implements ProviderAdapter {
       if (timedOut) throw new TurnError(`${req.model} took longer than ${Math.round(req.timeoutMs / 1000)} s and was stopped.`);
       if (err instanceof TurnError) throw err;
       if (err instanceof OllamaError) {
-        if (err.status === 404) throw new TurnError(`${req.model} isn't downloaded. Open Models (/models) to download it, or pick another model.`);
+        if (err.status === 404) throw new TurnError(missing(req.model));
         if (/does not support tools/i.test(err.message)) throw new TurnError(`${req.model} can't use tools: ${err.message}`);
-        throw new TurnError(`Ollama: ${err.message}`);
+        if (cloud && (err.status === 401 || /unauthori[sz]ed|sign ?in/i.test(err.message))) {
+          throw new TurnError(`You're signed out of Ollama, so its cloud models can't answer. Open Models (/models) → Cloud and sign in.`, err.message);
+        }
+        throw new TurnError(`${cloud ? 'Ollama Cloud' : 'Ollama'}: ${err.message}`);
       }
       throw new TurnError(err instanceof Error ? err.message : String(err));
     } finally {

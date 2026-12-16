@@ -6,11 +6,14 @@ import { meetingToMarkdown } from './meeting/minutes';
 import { displayTitle } from './meeting/prompts';
 import { SessionManager } from './meeting/sessions';
 import { MeetingStore } from './meeting/store';
+import { findAgentBinary } from './providers/agents/adapter';
+import { AGENT_PRESETS, agentPreset, agentProviderId } from './providers/agents/presets';
 import { splitCommand } from './providers/command';
 import { expandHome, which } from './providers/binaries';
 import { OLLAMA_PROVIDER_ID, OllamaAdapter, ollamaProviderConfig } from './providers/ollama/adapter';
 import { OllamaService, type OllamaSettings } from './providers/ollama/service';
 import { childEnv, runProcess } from './providers/process';
+import { isCloudName } from './shared/models';
 import { ProviderRegistry } from './providers/registry';
 import type { Logger, ProviderSettings } from './providers/types';
 import { languageModelVendors, vendorLabel, VsCodeLmAdapter } from './providers/vscodeLm';
@@ -19,6 +22,7 @@ import { PROVIDER_META } from './shared/presets';
 import { relativeTime, statusText } from './ui/format';
 import { OpenModels } from './ui/openModels';
 import { attachmentFromEditor, EditorTracker, MeetingView } from './ui/panel';
+import { browserSignIn } from './ui/signIn';
 
 let sessionsRef: SessionManager | undefined;
 
@@ -34,6 +38,8 @@ function readCustomProviders(): CustomProviderConfig[] {
     } else if (o.kind === 'command' && typeof o.command === 'string' && o.command.trim()) {
       const models = Array.isArray(o.models) ? o.models.filter((m): m is string => typeof m === 'string' && m.trim() !== '') : [];
       out.push({ id: o.id, kind: 'command', label: o.label.trim(), command: o.command.trim(), models, color: validColor(o.color) });
+    } else if (o.kind === 'agent' && agentPreset(o.preset) && !out.some((c) => c.id === o.id)) {
+      out.push({ id: o.id, kind: 'agent', label: o.label.trim(), preset: o.preset, color: validColor(o.color) });
     } else if (o.kind === 'ollama' && !out.some((c) => c.kind === 'ollama')) {
       out.push({ id: o.id, kind: 'ollama', label: o.label.trim(), color: validColor(o.color) });
     }
@@ -48,6 +54,7 @@ function readOllamaSettings(): OllamaSettings {
     path: (c.get<string>('ollama.path') ?? '').trim(),
     contextLength: Math.max(0, Math.round(c.get<number>('ollama.contextLength', 0) || 0)),
     keepAlive: (c.get<string>('ollama.keepAlive') ?? '10m').trim(),
+    cloudModels: (c.get<unknown[]>('ollama.cloudModels') ?? []).filter((x): x is string => typeof x === 'string' && isCloudName(x)),
   };
 }
 
@@ -126,6 +133,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ollama,
     {
       providerAdded: () => readCustomProviders().some((c) => c.kind === 'ollama'),
+      setCloudModels: async (names) => {
+        await vscode.workspace.getConfiguration('dilemma').update('ollama.cloudModels', names, vscode.ConfigurationTarget.Global);
+        registry.invalidate();
+        await view.providersChanged();
+      },
       addProvider: async () => {
         const current = readCustomProviders();
         if (current.some((c) => c.kind === 'ollama')) return;
@@ -368,7 +380,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     type Item = vscode.QuickPickItem & { run: () => unknown };
     const items: Item[] = [];
     if (p.canSignIn && p.signedIn === false) {
-      items.push({ label: '$(sign-in) Sign in', detail: `Opens a terminal running the ${p.label} sign-in.`, run: () => signIn(p.id) });
+      items.push({ label: '$(sign-in) Sign in', detail: `Opens the ${p.label} sign-in page in your browser once you agree.`, run: () => signIn(p.id) });
+    }
+    if (p.canSignIn && p.signedIn === undefined) {
+      items.push({ label: '$(sign-in) Sign in', detail: `Dilemma can't tell whether ${p.label} is signed in. This opens its sign-in page in your browser once you agree.`, run: () => signIn(p.id) });
+      if (registry.authCommand(p.id, 'logout')) {
+        items.push({ label: '$(sign-out) Sign out', detail: `Signs the ${p.label} CLI out on this computer.`, run: () => signOut(p.id) });
+      }
     }
     if (p.canSignIn && p.signedIn) {
       items.push({
@@ -401,7 +419,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     return parts.join(' · ');
   }
 
-  /** Runs the provider's sign-in in a terminal, and picks up the new state once it is done. */
+  /**
+   * Signs in to a provider in the browser: its CLI starts the sign-in, Dilemma asks before
+   * opening the page, you authorize there, and the CLI keeps the sign-in. Dilemma stores nothing.
+   */
   async function signIn(id: string): Promise<void> {
     await providerInfo();
     const cmd = registry.authCommand(id, 'login');
@@ -410,29 +431,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void vscode.window.showErrorMessage(`Dilemma can't sign in to ${label} for you. Sign in through its own extension, then press Re-check.`);
       return;
     }
-    const terminal = vscode.window.createTerminal({
-      name: `Sign in to ${label}`,
-      shellPath: cmd.bin,
-      shellArgs: cmd.args,
-      env: Object.fromEntries(cmd.dropEnv.map((k) => [k, null])),
-      message: `Dilemma: signing in to ${label}. Follow the steps below; this terminal can be closed afterwards.`,
-    });
-    terminal.show();
-    // Watch for the sign-in to land, for up to 10 minutes or until the terminal is closed.
-    const started = Date.now();
-    let closed = false;
-    const sub = vscode.window.onDidCloseTerminal((t) => {
-      if (t === terminal) closed = true;
-    });
-    const timer = setInterval(async () => {
-      const done = (await registry.signedIn(id)) === true;
-      if (done || closed || Date.now() - started > 10 * 60_000) {
-        clearInterval(timer);
-        sub.dispose();
-        await recheckProviders();
-        if (done) void vscode.window.showInformationMessage(`Signed in to ${label}.`);
-      }
-    }, 3000);
+    const done = await browserSignIn({ label, command: cmd, check: () => registry.signedIn(id) }, log);
+    await recheckProviders();
+    if (done) void vscode.window.showInformationMessage(`Signed in to ${label}.`);
+  }
+
+  /** Signs in to a provider that was just added, once the registry knows it. */
+  async function signInLater(id: string): Promise<void> {
+    await providerInfo(true);
+    await signIn(id);
   }
 
   async function signOut(id: string): Promise<void> {
@@ -447,7 +454,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
     if (answer !== 'Sign Out') return;
     const r = await runProcess({ bin: cmd.bin, args: cmd.args, cwd: os.tmpdir(), env: childEnv(cmd.dropEnv), timeoutMs: 30_000 });
-    if (r.code !== 0) log.warn(`${label} sign-out exited with code ${r.code}: ${r.stderr.trim()}`);
+    // The CLI's output can name the account, so only the exit code is logged.
+    if (r.code !== 0) log.warn(`${label} sign-out exited with code ${r.code}.`);
     await recheckProviders();
   }
   register('dilemma.removeProvider', (arg?: unknown) => removeProvider(typeof arg === 'string' ? arg : undefined));
@@ -467,7 +475,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   /** Adds a brand: chat models VS Code offers (GitHub Copilot...), or a command-line tool. */
   async function addProvider(): Promise<void> {
     const current = readCustomProviders();
-    type Item = vscode.QuickPickItem & { action?: 'vendor' | 'command' | 'settings' | 'restore' | 'ollama'; vendor?: string };
+    type Item = vscode.QuickPickItem & { action?: 'vendor' | 'command' | 'settings' | 'restore' | 'ollama' | 'agent'; vendor?: string };
     const vendors = await languageModelVendors().catch((err) => {
       log.warn(`Could not list VS Code language models: ${String(err)}`);
       return new Map<string, vscode.LanguageModelChat[]>();
@@ -500,12 +508,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           : 'Sign in to GitHub Copilot (or install an extension that offers chat models, such as Ollama) and they show up here.',
       });
     }
+    // Agent CLIs: the installed ones can be added; the others are named, to say they would work.
+    items.push({ label: 'Agent CLIs on this computer', kind: vscode.QuickPickItemKind.Separator });
+    const missing: string[] = [];
+    for (const preset of AGENT_PRESETS) {
+      const bin = findAgentBinary(preset);
+      if (!bin) {
+        missing.push(preset.label);
+        continue;
+      }
+      const added = current.some((c) => c.id === agentProviderId(preset));
+      const models = preset.models.length;
+      items.push({
+        label: `$(terminal) ${preset.label}`,
+        description: added ? 'added' : `${preset.vendor} · ${models}+ model${models === 1 ? '' : 's'}`,
+        detail: preset.signInHint,
+        action: added ? undefined : 'agent',
+        vendor: preset.id,
+      });
+    }
+    if (missing.length) {
+      items.push({
+        label: '$(info) Install one to add it here',
+        detail: `${missing.join(', ')}: Dilemma runs the official CLI read-only, on your own sign-in.`,
+      });
+    }
     items.push(
       { label: 'Open models on this computer', kind: vscode.QuickPickItemKind.Separator },
       {
         label: '$(cloud-download) Open models (Ollama)…',
         description: current.some((c) => c.kind === 'ollama') ? 'added' : undefined,
-        detail: 'Download Qwen, Llama, Gemma, Mistral, DeepSeek and thousands more from Ollama’s library or Hugging Face, and run them here. No account or key.',
+        detail: 'Download Qwen, Llama, Gemma, Mistral, DeepSeek and thousands more from Ollama’s library or Hugging Face, and run them here. No account or key. Or sign in to Ollama to use its cloud models (DeepSeek V4, Kimi, GLM…).',
         action: 'ollama',
       },
       { label: 'Anything else', kind: vscode.QuickPickItemKind.Separator },
@@ -532,6 +565,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
     if (pick.action === 'settings') {
       await vscode.commands.executeCommand('workbench.action.openSettings', 'dilemma.customProviders');
+      return;
+    }
+    if (pick.action === 'agent' && pick.vendor) {
+      const preset = agentPreset(pick.vendor)!;
+      await saveCustomProviders([...current, { id: agentProviderId(preset), kind: 'agent', label: preset.label, preset: preset.id }]);
+      const signIn = 'Sign in';
+      const answer = await vscode.window.showInformationMessage(
+        `${preset.label} added. ${preset.signInHint} Dilemma runs it read-only: invitees can read the meeting's folders, never change them.`,
+        signIn,
+      );
+      if (answer === signIn) await signInLater(agentProviderId(preset));
       return;
     }
     let cfg: CustomProviderConfig | undefined;
@@ -609,7 +653,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       ...current.map((c) => ({
         id: c.id,
         label: c.label,
-        description: c.kind === 'vscode' ? 'VS Code language models' : c.kind === 'ollama' ? 'Open models on this computer' : c.command,
+        description:
+          c.kind === 'vscode' ? 'VS Code language models' : c.kind === 'ollama' ? 'Open models on this computer' : c.kind === 'agent' ? 'Agent CLI' : c.command,
       })),
     ];
     if (!id) {

@@ -1,7 +1,7 @@
 // Finding open models to download: Ollama's library (ollama.com, which has no
 // public search API, so its pages are read) and GGUF repositories on Hugging Face.
 
-import { isCloudName, quantOf } from '../../shared/models';
+import { cloudLocalName, isCloudName, quantOf } from '../../shared/models';
 import type { CatalogModel, CatalogVariant } from '../../shared/types';
 
 const UA = 'Dilemma-VSCode';
@@ -133,6 +133,41 @@ export async function libraryVariants(model: string): Promise<CatalogVariant[]> 
   const items = parseLibraryTags(await res.text(), model);
   if (!items.length) throw new Error(`${model} has nothing to download to this computer (it may run only in Ollama's cloud).`);
   return items;
+}
+
+// ---------------------------------------------------------------- Ollama's cloud
+
+interface CloudTag {
+  name?: string;
+  size?: number;
+  modified_at?: string;
+  capabilities?: string[];
+}
+
+/**
+ * The chat models on ollama.com/api/tags, the live list of cloud models, under the names
+ * the Ollama on this computer runs them by. Newest first; models that can't chat go.
+ */
+export function cloudCatalog(tags: CloudTag[], query = ''): CatalogModel[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return tags
+    .filter((t): t is CloudTag & { name: string } => typeof t?.name === 'string' && !!t.name)
+    .filter((t) => (t.capabilities ?? ['completion']).includes('completion'))
+    .filter((t) => words.every((w) => t.name.toLowerCase().includes(w)))
+    .sort((a, b) => (b.modified_at ?? '').localeCompare(a.modified_at ?? ''))
+    .map((t) => ({
+      source: 'cloud' as const,
+      id: cloudLocalName(t.name),
+      capabilities: (t.capabilities ?? []).filter((c) => c !== 'completion'),
+      sizes: [],
+      sizeBytes: t.size || undefined,
+    }));
+}
+
+export async function searchCloud(query: string): Promise<CatalogModel[]> {
+  const res = await get('https://ollama.com/api/tags', 'application/json');
+  const body = (await res.json()) as { models?: CloudTag[] };
+  return cloudCatalog(body.models ?? [], query);
 }
 
 // ---------------------------------------------------------------- Hugging Face

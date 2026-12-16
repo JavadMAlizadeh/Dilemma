@@ -310,10 +310,18 @@
           "default": "10m",
           "markdownDescription": "How long Ollama keeps a model loaded after a turn, e.g. `10m`, `1h`, or `0` to unload it at once. Keeping it loaded makes the next turn start sooner."
         },
+        "dilemma.ollama.cloudModels": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "Ollama cloud models invitees can use, by the name the Ollama on this computer runs them under (e.g. `kimi-k3:cloud`, `gpt-oss:120b-cloud`). Added from the Cloud tab of **Dilemma: Open Models…**. They run on Ollama's servers after `ollama signin`, with no download; Ollama bills their tokens to your ollama.com account."
+        },
         "dilemma.customProviders": {
           "type": "array",
           "default": [],
-          "markdownDescription": "Providers you added with **Dilemma: Add Provider…** (or the + in the provider bar). `kind` is `vscode` for chat models VS Code offers (GitHub Copilot and other extensions; set `vendor`, e.g. `copilot`), `ollama` for open models on this computer (added for you by **Dilemma: Open Models…**), or `command` for a command-line tool (set `command`; `{model}` becomes the invitee's model and `{prompt}` the prompt, which otherwise goes to stdin; `models` lists the model ids to offer).",
+          "markdownDescription": "Providers you added with **Dilemma: Add Provider…** (or the + in the provider bar). `kind` is `vscode` for chat models VS Code offers (GitHub Copilot and other extensions; set `vendor`, e.g. `copilot`), `ollama` for open models on this computer (added for you by **Dilemma: Open Models…**), `agent` for an agent CLI such as Grok Build (set `preset`), or `command` for a command-line tool (set `command`; `{model}` becomes the invitee's model and `{prompt}` the prompt, which otherwise goes to stdin; `models` lists the model ids to offer).",
           "items": {
             "type": "object",
             "required": [
@@ -331,7 +339,8 @@
                 "enum": [
                   "vscode",
                   "command",
-                  "ollama"
+                  "ollama",
+                  "agent"
                 ]
               },
               "label": {
@@ -345,6 +354,14 @@
               "command": {
                 "type": "string",
                 "description": "kind command: the command line, e.g. ollama run {model}."
+              },
+              "preset": {
+                "type": "string",
+                "enum": [
+                  "grok",
+                  "copilot"
+                ],
+                "description": "kind agent: the agent CLI, grok (Grok Build) or copilot (GitHub Copilot CLI). Added for you by Add Provider when the CLI is installed."
               },
               "models": {
                 "type": "array",

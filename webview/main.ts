@@ -89,7 +89,7 @@ interface CatalogView {
   items?: CatalogModel[];
   error?: string;
 }
-const catalogs: Record<CatalogSource, CatalogView> = { library: { query: '', loading: false }, hf: { query: '', loading: false } };
+const catalogs: Record<CatalogSource, CatalogView> = { library: { query: '', loading: false }, hf: { query: '', loading: false }, cloud: { query: '', loading: false } };
 const variantsOf = new Map<string, { loading: boolean; items?: CatalogVariant[]; note?: string; error?: string }>();
 /** The catalog entry whose downloads are shown ("library:qwen3"). */
 let openEntry: string | undefined;
@@ -2375,7 +2375,7 @@ function pull(name: string): void {
 
 /** Everything in the models state except download progress. */
 function modelsShape(s: ModelsState): string {
-  return JSON.stringify([s.ollama, s.providerAdded, s.installed.map((m) => m.name), s.downloads.map((d) => [d.name, d.error, !!d.total])]);
+  return JSON.stringify([s.ollama, s.providerAdded, s.cloud, s.installed.map((m) => m.name), s.downloads.map((d) => [d.name, d.error, !!d.total])]);
 }
 
 function progressText(d: { status: string; completed: number; total: number }): string {
@@ -2419,10 +2419,24 @@ function progressRow(name: string): HTMLElement | null {
   );
 }
 
-/** Ollama's state, with what to do when it's missing or stopped. */
+/** Ollama's state, with what to do when it's missing or stopped; on the Cloud tab, the ollama.com sign-in. */
 function ollamaBanner(): HTMLElement {
   const o = models?.ollama;
   let body: (HTMLElement | string)[];
+  const cloud = models?.cloud;
+  if (modelTab === 'cloud' && o?.running && cloud) {
+    const signedIn = cloud.signedIn === true;
+    body = signedIn
+      ? [
+          h('span', { class: 'grow muted' }, `Signed in to Ollama${cloud.plan ? ` (${cloud.plan} plan)` : ''} · cloud models run on Ollama’s servers and their tokens are billed to your ollama.com account`),
+          button('Sign out', null, () => post({ type: 'cloudSignOut' }), { small: true, kind: 'ghost' }),
+        ]
+      : [
+          h('span', { class: 'grow' }, 'Cloud models run on Ollama’s servers, with no download, once this computer’s Ollama is signed in to ollama.com. No API key.'),
+          button('Sign in to Ollama', 'external', () => post({ type: 'cloudSignIn' }), { small: true, kind: 'primary' }),
+        ];
+    return h('div', { class: `models-status${signedIn ? '' : ' warn'}` }, ...body);
+  }
   if (!o) body = [h('span', { class: 'muted' }, 'Looking for Ollama…')];
   else if (!o.installed) {
     body = [
@@ -2473,6 +2487,11 @@ function modelsPop(): HTMLElement[] {
       { value: 'installed', label: `On this computer${installedCount ? ` (${installedCount})` : ''}${downloading ? ' ↓' : ''}` },
       { value: 'library', label: 'Ollama library', title: 'Models packaged by Ollama (ollama.com/library)' },
       { value: 'hf', label: 'Hugging Face', title: 'Any GGUF model on Hugging Face (huggingface.co)' },
+      {
+        value: 'cloud',
+        label: `Cloud${models?.cloud.added.length ? ` (${models.cloud.added.length})` : ''}`,
+        title: 'Large models that run on Ollama’s servers after you sign in to ollama.com',
+      },
     ],
     modelTab,
     setModelTab,
@@ -2484,7 +2503,12 @@ function modelsPop(): HTMLElement[] {
     const input = h('input', {
       type: 'search',
       value: catalogs[source].query,
-      placeholder: source === 'library' ? 'Search Ollama’s library, e.g. qwen, gemma, coder' : 'Search Hugging Face, e.g. qwen 8b, llama, mistral',
+      placeholder:
+        source === 'library'
+          ? 'Search Ollama’s library, e.g. qwen, gemma, coder'
+          : source === 'cloud'
+            ? 'Search Ollama’s cloud models, e.g. deepseek, kimi, glm'
+            : 'Search Hugging Face, e.g. qwen 8b, llama, mistral',
       'aria-label': 'Search models',
       oninput: (e: Event) => {
         catalogs[source].query = val(e);
@@ -2516,17 +2540,19 @@ function modelsPop(): HTMLElement[] {
   const shell = popShell(
     'Open models',
     'chip',
-    'Download open-weight models and hold meetings with them on this computer.',
+    'Download open-weight models and hold meetings with them on this computer, or use Ollama’s cloud.',
     ollamaBanner(),
     tabs,
     search,
     h('div', { class: 'models-list' }, ...modelsList()),
-    h(
-      'div',
-      { class: 'pop-section' },
-      h('div', { class: 'mini-label' }, 'Download by name'),
-      h('div', { class: 'models-byname' }, byName, button('Download', 'download', pullByName, { small: true })),
-    ),
+    modelTab === 'cloud'
+      ? null
+      : h(
+          'div',
+          { class: 'pop-section' },
+          h('div', { class: 'mini-label' }, 'Download by name'),
+          h('div', { class: 'models-byname' }, byName, button('Download', 'download', pullByName, { small: true })),
+        ),
   );
   if (modelsFrom) {
     const from = modelsFrom;
@@ -2577,6 +2603,16 @@ function modelsList(): HTMLElement[] {
   if (c.loading && !c.items) return [h('p', { class: 'muted small' }, 'Searching…')];
   if (c.error) return [h('p', { class: 'note error' }, c.error)];
   if (!c.items?.length) return [h('p', { class: 'muted small' }, c.sent ? `Nothing found for “${c.sent}”.` : 'Type to search.')];
+  if (modelTab === 'cloud') {
+    // Models already added come first.
+    const added = new Set(models?.cloud.added ?? []);
+    const items = [...c.items].sort((a, b) => Number(added.has(b.id)) - Number(added.has(a.id)));
+    return [
+      ...(c.loading ? [h('p', { class: 'muted small' }, 'Searching…')] : []),
+      ...items.map(cloudRow),
+      h('p', { class: 'muted small' }, 'Live from ollama.com. Ollama retires cloud models over time; this list is always the current one.'),
+    ];
+  }
   return [
     ...(c.loading ? [h('p', { class: 'muted small' }, 'Searching…')] : []),
     ...c.items.map((item) => catalogRow(item)),
@@ -2638,6 +2674,44 @@ function installedRow(m: LocalModel): HTMLElement {
       button('', 'trash', () => post({ type: 'modelDelete', name: m.name }), { kind: 'ghost', title: `Delete ${m.name}` }),
     ),
     h('div', { class: 'model-facts' }, h('span', { class: 'muted' }, facts), ...capBadges(m.capabilities), chat ? null : h('span', { class: 'cap' }, 'not a chat model'), fitBadge(m.sizeBytes)),
+  );
+}
+
+/** A cloud model: added to Dilemma or not, and invited from here once added. */
+function cloudRow(item: CatalogModel): HTMLElement {
+  const added = !!models?.cloud.added.includes(item.id);
+  const signedIn = models?.cloud.signedIn === true;
+  const prov = providerInfo(OLLAMA_ID);
+  const canInvite = added && signedIn && isDraft() && !!prov?.models.some((x) => x.id === item.id);
+  const actions: (HTMLElement | null)[] = added
+    ? [
+        h('span', { class: 'installed' }, icon('check'), 'Added'),
+        canInvite
+          ? button('Invite', 'plus', () => {
+              const r = addInvitee(OLLAMA_ID, item.id);
+              if (typeof r === 'string') toast(r, 'error');
+              else toast(`${r.name} is invited.`);
+            }, { small: true, title: 'Seat an invitee on this model' })
+          : null,
+        button('', 'x', () => post({ type: 'cloudRemove', name: item.id }), { kind: 'ghost', title: `Take ${item.id} off Dilemma’s list` }),
+      ]
+    : [
+        button('Add', 'plus', () => post({ type: 'cloudAdd', name: item.id }), {
+          small: true,
+          kind: signedIn ? 'secondary' : 'ghost',
+          title: signedIn ? 'Let invitees use this model (nothing is downloaded)' : 'Sign in to Ollama to use it; you can add it now',
+        }),
+      ];
+  return h(
+    'div',
+    { class: 'model-row' },
+    h('div', { class: 'model-head' }, h('span', { class: 'model-name mono' }, item.id), h('span', { class: 'grow' }), ...actions),
+    h(
+      'div',
+      { class: 'model-facts' },
+      h('span', { class: 'muted' }, [item.sizeBytes ? `${formatBytes(item.sizeBytes)} of weights` : '', 'runs on Ollama’s servers'].filter(Boolean).join(' · ')),
+      ...capBadges(item.capabilities),
+    ),
   );
 }
 

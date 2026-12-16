@@ -170,6 +170,24 @@ export class OllamaClient {
     return this.json<OllamaShow>('/api/show', { method: 'POST', body: JSON.stringify({ model }), timeoutMs: 15_000 });
   }
 
+  /**
+   * Whether this Ollama is signed in to ollama.com. Signed in: only the plan is kept,
+   * never the account's name or email. Signed out: Ollama's link to the sign-in page.
+   */
+  async account(): Promise<{ signedIn: true; plan?: string } | { signedIn: false; signinUrl?: string }> {
+    let res: Response;
+    try {
+      res = await fetch(this.baseUrl + '/api/me', { method: 'POST', signal: AbortSignal.timeout(8000) });
+    } catch (err) {
+      throw new OllamaError(`Couldn't reach Ollama at ${this.baseUrl}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const body = (await res.json().catch(() => ({}))) as { id?: string; plan?: string; signin_url?: string };
+    if (res.ok && body?.id) return { signedIn: true, plan: typeof body.plan === 'string' && body.plan ? body.plan : undefined };
+    if (res.status >= 500) throw new OllamaError(`Ollama answered ${res.status} ${res.statusText}`, res.status);
+    const url = typeof body?.signin_url === 'string' && body.signin_url.startsWith('https://') ? body.signin_url : undefined;
+    return { signedIn: false, signinUrl: url };
+  }
+
   /** Models loaded in memory right now. */
   async running(): Promise<string[]> {
     const res = await this.json<{ models?: { name: string; model?: string }[] }>('/api/ps', { timeoutMs: 5000 });

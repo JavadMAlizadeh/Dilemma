@@ -10,7 +10,7 @@ export const BUILTIN_PROVIDER_IDS: BuiltinProviderId[] = ['claude', 'codex', 'an
 export type ProviderId = string;
 
 /** How a provider the user added runs its turns. */
-export type CustomProviderKind = 'vscode' | 'command' | 'ollama';
+export type CustomProviderKind = 'vscode' | 'command' | 'ollama' | 'agent';
 
 /** A provider the user added, as stored in the dilemma.customProviders setting. */
 export interface CustomProviderConfig {
@@ -24,6 +24,8 @@ export interface CustomProviderConfig {
   command?: string;
   /** kind "command": model ids to offer. */
   models?: string[];
+  /** kind "agent": which agent CLI, e.g. "grok" (see AGENT_PRESETS). */
+  preset?: string;
   color?: string;
 }
 
@@ -252,8 +254,8 @@ export interface PersonaPreset {
 
 // ---- Open models (Ollama) ----
 
-/** Where the open models come from: Ollama's library, or GGUF files on Hugging Face. */
-export type CatalogSource = 'library' | 'hf';
+/** Where the open models come from: Ollama's library, GGUF files on Hugging Face, or Ollama's cloud. */
+export type CatalogSource = 'library' | 'hf' | 'cloud';
 
 export interface OllamaStatus {
   /** The ollama program was found on this computer. */
@@ -299,6 +301,17 @@ export interface ModelsState {
   downloads: ModelDownload[];
   /** Ollama is one of Dilemma's providers. */
   providerAdded: boolean;
+  cloud: CloudState;
+}
+
+/** Ollama's cloud models: they run on ollama.com through the Ollama on this computer. */
+export interface CloudState {
+  /** Signed in to ollama.com; undefined while Ollama isn't running. */
+  signedIn?: boolean;
+  /** The ollama.com plan, e.g. "free" (never the account's name or email). */
+  plan?: string;
+  /** Cloud models added to Dilemma, by their local name ("kimi-k3:cloud"). */
+  added: string[];
 }
 
 /** A model in a catalog: one Ollama library entry, or one Hugging Face repository. */
@@ -310,6 +323,8 @@ export interface CatalogModel {
   capabilities: string[];
   /** Library: the sizes it comes in ("8b", "32b"). */
   sizes: string[];
+  /** Cloud: the size of its weights on Ollama's servers. */
+  sizeBytes?: number;
   downloads?: number;
   likes?: number;
   /** When it was last updated, as the catalog words it ("2 months ago"). */
@@ -434,4 +449,9 @@ export type WebviewToHost =
   | { type: 'modelDelete'; name: string }
   | { type: 'ollamaInstall' }
   | { type: 'ollamaStart' }
+  /** Ollama's cloud: sign in or out of ollama.com, add or remove a cloud model. */
+  | { type: 'cloudSignIn' }
+  | { type: 'cloudSignOut' }
+  | { type: 'cloudAdd'; name: string }
+  | { type: 'cloudRemove'; name: string }
   | { type: 'openUrl'; url: string };

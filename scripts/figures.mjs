@@ -595,6 +595,7 @@ const GLYPHS = {
   development: '<path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/><path d="m13.5 4-3 16"/>',
   providers: '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/>',
   models: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M10 2.5v3.5M14 2.5v3.5M10 18v3.5M14 18v3.5M2.5 10H6M2.5 14H6M18 10h3.5M18 14h3.5"/>',
+  privacy: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
 };
 const TILE = {
   requirements: '#059669',
@@ -609,6 +610,7 @@ const TILE = {
   development: '#d97706',
   providers: '#c2410c',
   models: '#d97706',
+  privacy: '#0f766e',
 };
 
 function iconTile(name) {
@@ -631,6 +633,7 @@ const NAV = [
   ['alignment', 'Alignment', 66.8],
   ['architecture', 'How it works', 84],
   ['settings', 'Settings', 54.7],
+  ['privacy', 'Privacy', 50.2],
 ];
 
 function navButton(icon, label, tw) {

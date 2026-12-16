@@ -1,5 +1,6 @@
 import { PROVIDER_META } from '../shared/presets';
 import { BUILTIN_PROVIDER_IDS, type BuiltinProviderId, type ModelOption, type CustomProviderConfig, type CustomProviderKind, type ProviderInfo } from '../shared/types';
+import { AgentCliAdapter } from './agents/adapter';
 import { AntigravityAdapter } from './antigravity';
 import { ClaudeAdapter } from './claude';
 import { CodexAdapter } from './codex';
@@ -57,7 +58,11 @@ export class ProviderRegistry {
       codex: new CodexAdapter(settings, log),
       antigravity: new AntigravityAdapter(settings, log),
     };
-    this.factories = { command: (cfg, i, l) => new CommandAdapter(cfg, i, l), ...factories };
+    this.factories = {
+      command: (cfg, i, l) => new CommandAdapter(cfg, i, l),
+      agent: (cfg, i, l) => new AgentCliAdapter(cfg, i, l),
+      ...factories,
+    };
   }
 
   /** Provider status and model lists. Cached; pass force to look again. */
@@ -103,7 +108,7 @@ export class ProviderRegistry {
         const meta = this.metaOf(adapter);
         // Signed out counts as unavailable, so a meeting can't seat it until you sign in.
         let auth: { signedIn: boolean; detail?: string } | undefined;
-        if (det.available && det.binaryPath && adapter.auth) {
+        if (det.available && det.binaryPath && adapter.auth?.status) {
           auth = await adapter.auth.status(det.binaryPath).catch((err) => {
             this.log.warn(`Could not check the ${meta.label} sign-in: ${err instanceof Error ? err.message : String(err)}`);
             return undefined;
@@ -140,15 +145,16 @@ export class ProviderRegistry {
   authCommand(id: string, action: 'login' | 'logout'): { bin: string; args: string[]; dropEnv: string[] } | undefined {
     const adapter = this.adapters.get(id);
     const bin = this.detections.get(id)?.binaryPath;
-    if (!adapter?.auth || !bin) return undefined;
-    return { bin, args: action === 'login' ? adapter.auth.loginArgs : adapter.auth.logoutArgs, dropEnv: adapter.auth.dropEnv() };
+    const args = action === 'login' ? adapter?.auth?.loginArgs : adapter?.auth?.logoutArgs;
+    if (!adapter?.auth || !bin || !args) return undefined;
+    return { bin, args, dropEnv: adapter.auth.dropEnv() };
   }
 
   /** Whether a provider is signed in right now (undefined if it can't tell). */
   async signedIn(id: string): Promise<boolean | undefined> {
     const adapter = this.adapters.get(id);
     const bin = this.detections.get(id)?.binaryPath;
-    if (!adapter?.auth || !bin) return undefined;
+    if (!adapter?.auth?.status || !bin) return undefined;
     return adapter.auth.status(bin).then((s) => s.signedIn, () => undefined);
   }
 

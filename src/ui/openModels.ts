@@ -3,10 +3,12 @@
 
 import * as os from 'node:os';
 import * as vscode from 'vscode';
-import { formatBytes } from '../shared/models';
+import { formatBytes, isCloudName } from '../shared/models';
 import type { CatalogModel, CatalogSource, CatalogVariant, ModelsState } from '../shared/types';
 import { which } from '../providers/binaries';
-import { huggingFaceVariants, libraryVariants, searchHuggingFace, searchLibrary } from '../providers/ollama/catalog';
+import { huggingFaceVariants, libraryVariants, searchCloud, searchHuggingFace, searchLibrary } from '../providers/ollama/catalog';
+import { childEnv, runProcess } from '../providers/process';
+import { browserSignIn } from './signIn';
 import type { OllamaService } from '../providers/ollama/service';
 import type { Logger } from '../providers/types';
 
@@ -15,6 +17,8 @@ export interface OpenModelsDeps {
   providerAdded(): boolean;
   /** Adds Ollama to the providers. */
   addProvider(): Promise<void>;
+  /** Saves the cloud models added to Dilemma (dilemma.ollama.cloudModels). */
+  setCloudModels(names: string[]): Promise<void>;
 }
 
 export class OpenModels implements vscode.Disposable {
@@ -49,13 +53,16 @@ export class OpenModels implements vscode.Disposable {
   async state(): Promise<ModelsState> {
     const ollama = await this.service.status();
     const installed = ollama.running ? await this.service.installed().catch(() => []) : [];
-    if (installed.length && !this.deps.providerAdded()) await this.deps.addProvider();
+    const added = this.service.settings().cloudModels;
+    if ((installed.length || added.length) && !this.deps.providerAdded()) await this.deps.addProvider();
+    const account = ollama.running ? await this.service.cloudAccount() : undefined;
     this.last = {
       ollama,
       memoryBytes: os.totalmem(),
       installed,
       downloads: this.service.downloadList(),
       providerAdded: this.deps.providerAdded(),
+      cloud: { signedIn: account?.signedIn, plan: account?.signedIn ? account.plan : undefined, added },
     };
     return this.last;
   }
@@ -65,7 +72,61 @@ export class OpenModels implements vscode.Disposable {
   }
 
   search(source: CatalogSource, query: string): Promise<CatalogModel[]> {
-    return source === 'library' ? searchLibrary(query) : searchHuggingFace(query);
+    return source === 'library' ? searchLibrary(query) : source === 'cloud' ? searchCloud(query) : searchHuggingFace(query);
+  }
+
+  /** Adds a cloud model to Dilemma's list, or takes it off. Nothing is downloaded or deleted. */
+  async setCloud(name: string, add: boolean): Promise<void> {
+    if (!isCloudName(name)) return;
+    const current = this.service.settings().cloudModels;
+    const next = add ? [...current.filter((n) => n !== name), name] : current.filter((n) => n !== name);
+    await this.deps.setCloudModels(next);
+    if (add && !this.deps.providerAdded()) await this.deps.addProvider();
+    await this.refresh();
+  }
+
+  /**
+   * Signs this Ollama in to ollama.com in the browser: Ollama gives the sign-in page,
+   * Dilemma asks before opening it, and Ollama keeps the sign-in. Dilemma stores nothing.
+   */
+  async signIn(): Promise<void> {
+    const bin = this.service.binary();
+    await this.service.ensureRunning().catch(() => undefined);
+    const account = await this.service.cloudAccount();
+    if (account?.signedIn) {
+      await this.refresh();
+      return;
+    }
+    if (!account && !bin) {
+      void vscode.window.showErrorMessage('Install Ollama first: its cloud models run through the Ollama on this computer.');
+      return;
+    }
+    const done = await browserSignIn(
+      {
+        label: 'Ollama',
+        account: 'your ollama.com account',
+        url: account?.signedIn === false ? account.signinUrl : undefined,
+        command: bin ? { bin, args: ['signin'], dropEnv: [] } : undefined,
+        check: async () => (await this.service.cloudAccount())?.signedIn,
+      },
+      this.log,
+    );
+    if (done) void vscode.window.showInformationMessage('Signed in to Ollama. Its cloud models are ready to add.');
+    await this.refresh();
+  }
+
+  async signOut(): Promise<void> {
+    const bin = this.service.binary();
+    if (!bin) return;
+    const answer = await vscode.window.showWarningMessage(
+      'Sign out of Ollama?',
+      { modal: true, detail: "This signs the Ollama on this computer out of ollama.com. Invitees on cloud models can't speak until you sign in again; models on this computer keep working." },
+      'Sign Out',
+    );
+    if (answer !== 'Sign Out') return;
+    const r = await runProcess({ bin, args: ['signout'], cwd: os.tmpdir(), env: childEnv(), timeoutMs: 30_000 });
+    if (r.code !== 0) this.log.warn(`ollama signout exited with code ${r.code}.`);
+    await this.refresh();
   }
 
   async variants(source: CatalogSource, id: string): Promise<{ items: CatalogVariant[]; note?: string }> {

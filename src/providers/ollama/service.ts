@@ -20,6 +20,8 @@ export interface OllamaSettings {
   contextLength: number;
   /** How long a model stays loaded after a turn, e.g. "10m". */
   keepAlive: string;
+  /** Cloud models added to Dilemma, by their local name ("kimi-k3:cloud"). */
+  cloudModels: string[];
 }
 
 /** What Dilemma needs to know about one model to run turns on it. */
@@ -165,6 +167,15 @@ export class OllamaService {
     };
     if (digest) this.infos.set(key, info);
     return info;
+  }
+
+  /** Signed in to ollama.com, with the plan or the sign-in link; undefined when Ollama doesn't answer. */
+  async cloudAccount(): Promise<Awaited<ReturnType<OllamaClient['account']>> | undefined> {
+    try {
+      return await this.client().account();
+    } catch {
+      return undefined;
+    }
   }
 
   /** The models Ollama has on disk, chat models first. Cloud models (run by ollama.com) are left out. */

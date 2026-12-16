@@ -1,6 +1,15 @@
 // Tests the meeting engine's turn-taking with a fake provider (no CLIs, no tokens).
 //   npm test
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { AgentCliAdapter, agentPrompt, parseModelList, printArgs } from '../src/providers/agents/adapter';
+import { permissionChoice, runAcpTurn } from '../src/providers/agents/acp';
+import { AGENT_PRESETS, agentPreset, type PrintRun } from '../src/providers/agents/presets';
+import { cloudCatalog } from '../src/providers/ollama/catalog';
+import { deviceCode, signInLink, wantsPastedCode } from '../src/providers/signInOutput';
+import { cloudLocalName, isCloudName, prettyCloudName } from '../src/shared/models';
 import { parseAlignment } from '../src/meeting/alignment';
 import { createMeeting, renameAutoSeats } from '../src/meeting/factory';
 import { buildArgs, splitCommand } from '../src/providers/command';
@@ -735,6 +744,212 @@ const tests: [string, () => Promise<void>][] = [
 
       assert.match(friendlyPullError('hf.co/o/r:BF16', 'pull model manifest: 400: {"error":"This tag is a sharded GGUF. Ollama does not yet support it."}'), /split into several files/);
       assert.match(friendlyPullError('nope:1b', 'pull model manifest: file does not exist'), /no model called nope:1b/);
+    },
+  ],
+
+  [
+    'agent CLIs: presets, model lists, prompts and arguments',
+    async () => {
+      assert.deepEqual(AGENT_PRESETS.map((p) => p.id), ['grok', 'copilot']);
+      for (const p of AGENT_PRESETS) {
+        assert.ok(p.terms.checked && p.terms.source.startsWith('https://'), `${p.id}: terms were checked`);
+        assert.ok(p.signInHint && p.installUrl.startsWith('https://'));
+      }
+      const grok = agentPreset('grok')!;
+      assert.equal(grok.run.protocol, 'acp');
+      assert.equal(grok.env?.GROK_SANDBOX, 'read-only', 'Grok runs in its read-only sandbox');
+      assert.equal(grok.env?.GROK_WRITE_FILE, '0');
+
+      assert.deepEqual(parseModelList('MODEL          CONTEXT\n* grok-build   (current)\n  grok-4.7     500k\n\x1b[2m  grok-4.6\x1b[0m\nUse -m to pick one.\n'), ['grok-build', 'grok-4.7', 'grok-4.6']);
+      assert.deepEqual(parseModelList(''), []);
+
+      const p = agentPrompt({ systemPrompt: 'Be brief.', prompt: 'Round 1.', folders: ['/a', '/b', '/c'] });
+      assert.match(p, /^<meeting_instructions>\nBe brief\./);
+      assert.match(p, /besides your working folder \(read-only\): \/b, \/c/);
+      assert.ok(p.endsWith('Round 1.'));
+      assert.ok(!agentPrompt({ systemPrompt: 's', prompt: 'p', folders: ['/a'] }).includes('besides'));
+
+      const copilot = agentPreset('copilot')!.run as PrintRun;
+      const args = printArgs(copilot, { model: 'gpt-5.4', effort: 'high', folders: ['/a', '/b'] });
+      assert.ok(args.includes('--available-tools=view,glob,grep'), 'only the read and search tools');
+      assert.ok(args.includes('--deny-tool=shell') && args.includes('--deny-tool=write'));
+      assert.ok(!args.some((a) => a.startsWith('--allow-all')), 'never a blanket permission');
+      assert.deepEqual(args.slice(-6), ['--model', 'gpt-5.4', '--effort', 'high', '--add-dir', '/b']);
+      assert.ok(!printArgs(copilot, { model: '', effort: '', folders: [] }).includes('--model'));
+    },
+  ],
+  [
+    'agent CLIs: ACP turns are read-only and stream the answer',
+    async () => {
+      // Permission requests: reading is allowed once, anything else refused.
+      const opts = [
+        { optionId: 'a1', kind: 'allow_once' },
+        { optionId: 'a2', kind: 'allow_always' },
+        { optionId: 'r1', kind: 'reject_once' },
+      ];
+      assert.deepEqual(permissionChoice({ toolCall: { kind: 'read' }, options: opts }), { outcome: 'selected', optionId: 'a1' });
+      assert.deepEqual(permissionChoice({ toolCall: { kind: 'search' }, options: opts }), { outcome: 'selected', optionId: 'a1' });
+      for (const kind of ['edit', 'delete', 'move', 'execute', 'fetch', 'other', undefined]) {
+        assert.deepEqual(permissionChoice({ toolCall: { kind }, options: opts }), { outcome: 'selected', optionId: 'r1' }, `refuses ${kind}`);
+      }
+      assert.deepEqual(permissionChoice({ toolCall: { kind: 'edit' }, options: [opts[0]] }), { outcome: 'cancelled' });
+
+      // A fake ACP agent: signs in with the cached token, asks to read and to edit, then answers.
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dilemma-acp-'));
+      const agent = path.join(dir, 'agent.js');
+      fs.writeFileSync(
+        agent,
+        `const rl = require('readline').createInterface({ input: process.stdin });
+const send = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n');
+const log = [];
+let promptId, sid = 's1', asks = 0;
+const update = (u) => send({ method: 'session/update', params: { sessionId: sid, update: u } });
+rl.on('line', (line) => {
+  const m = JSON.parse(line);
+  log.push(m.method ?? ('reply:' + JSON.stringify(m.result ?? m.error)));
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, authMethods: [{ id: 'xai.api_key' }, { id: 'cached_token' }] } });
+  else if (m.method === 'authenticate') send({ id: m.id, result: m.params.methodId === 'cached_token' ? {} : null });
+  else if (m.method === 'session/new') {
+    if (process.env.FAKE_SIGNED_OUT) return send({ id: m.id, error: { code: -32000, message: 'Authentication required' } });
+    send({ id: m.id, result: { sessionId: sid, models: { currentModelId: 'grok-build', availableModels: [{ modelId: 'grok-build' }, { modelId: 'grok-4.7' }] } } });
+  } else if (m.method === 'session/set_model') send({ id: m.id, result: {} });
+  else if (m.method === 'session/prompt') {
+    promptId = m.id;
+    update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'hmm' } });
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Let me look.' } });
+    update({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Read README.md', kind: 'read', status: 'pending' });
+    send({ id: 100, method: 'session/request_permission', params: { sessionId: sid, toolCall: { toolCallId: 't1', kind: 'read' }, options: [{ optionId: 'ok', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }] } });
+    send({ id: 101, method: 'session/request_permission', params: { sessionId: sid, toolCall: { toolCallId: 't2', kind: 'edit', title: 'Edit README.md' }, options: [{ optionId: 'ok', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }] } });
+    send({ id: 102, method: 'fs/write_text_file', params: { sessionId: sid, path: '/x', content: 'y' } });
+  } else if (m.id >= 100 && m.id <= 102 && ++asks === 3) {
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello ' } });
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'there.' } });
+    send({ id: promptId, result: { stopReason: 'end_turn' } });
+  }
+});
+rl.on('close', () => { require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'log.json'))}, JSON.stringify({ log, model: process.env.GROK_DEFAULT_MODEL, sandbox: process.env.GROK_SANDBOX })); process.exit(0); });
+`,
+      );
+      let deltas = '';
+      let resets = 0;
+      const activity: string[] = [];
+      const turn = (env: NodeJS.ProcessEnv = {}) =>
+        runAcpTurn({
+          bin: process.execPath,
+          args: [agent],
+          cwd: dir,
+          env: { ...process.env, GROK_DEFAULT_MODEL: 'grok-4.7', GROK_SANDBOX: 'read-only', ...env },
+          text: 'the prompt',
+          model: 'grok-4.7',
+          authMethod: 'cached_token',
+          label: 'Grok Build',
+          signInHint: 'Sign in with grok login.',
+          signal: new AbortController().signal,
+          timeoutMs: 20000,
+          onDelta: (t) => (deltas += t),
+          onReset: () => resets++,
+          onActivity: (a) => activity.push(a),
+        });
+      const res = await turn();
+      assert.equal(res.text, 'Hello there.', 'the preamble before the tool call is dropped');
+      assert.equal(res.model, 'grok-4.7');
+      assert.equal(resets, 1);
+      assert.ok(deltas.endsWith('Hello there.'));
+      assert.ok(activity.includes('thinking') && activity.includes('reading README.md'));
+      const seen = JSON.parse(fs.readFileSync(path.join(dir, 'log.json'), 'utf8'));
+      assert.deepEqual(seen.log.slice(0, 5), ['initialize', 'authenticate', 'session/new', 'session/set_model', 'session/prompt']);
+      assert.ok(seen.log.includes('reply:{"outcome":{"outcome":"selected","optionId":"ok"}}'), 'reading allowed');
+      assert.ok(seen.log.includes('reply:{"outcome":{"outcome":"selected","optionId":"no"}}'), 'editing refused');
+      assert.ok(seen.log.some((l: string) => l.startsWith('reply:{"code":-32601')), 'no file system offered');
+      assert.equal(seen.model, 'grok-4.7');
+      assert.equal(seen.sandbox, 'read-only');
+
+      await assert.rejects(turn({ FAKE_SIGNED_OUT: '1' }), (err: unknown) => err instanceof TurnError && /isn't signed in\. Sign in with grok login\./.test(err.message));
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  ],
+  [
+    'agent CLIs: a print-mode turn (Copilot CLI) reads the prompt from stdin',
+    async () => {
+      if (process.platform === 'win32') return;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dilemma-copilot-'));
+      const bin = path.join(dir, 'copilot');
+      fs.writeFileSync(
+        bin,
+        `#!${process.execPath}
+let input = '';
+process.stdin.on('data', (d) => (input += d));
+process.stdin.on('end', () => {
+  if (process.env.FAKE_FAIL) { process.stderr.write('Error: not logged in. Run copilot login.\\n'); process.exit(1); }
+  process.stdout.write('\\x1b[1mAnswer\\x1b[0m: ' + (input.includes('Be brief.') && input.includes('Round 1.') ? 'got it' : 'missing') + ' ' + process.argv.slice(2).filter((a) => !a.startsWith('--')).join(',') + ' token=' + (process.env.GH_TOKEN ?? 'none'));
+});
+`,
+      );
+      fs.chmodSync(bin, 0o755);
+      const adapter = new AgentCliAdapter({ id: 'agent:copilot', kind: 'agent', label: 'GitHub Copilot CLI', preset: 'copilot' }, 0, { info() {}, warn() {}, error() {} });
+      const req = (): TurnRequest => ({
+        systemPrompt: 'Be brief.',
+        prompt: 'Round 1.',
+        model: 'gpt-5.4',
+        effort: '',
+        cwd: dir,
+        folders: [dir],
+        signal: new AbortController().signal,
+        timeoutMs: 20000,
+      });
+      const old = process.env.GH_TOKEN;
+      process.env.GH_TOKEN = 'ghp_for_something_else';
+      try {
+        const res = await adapter.runTurn(bin, req());
+        assert.equal(res.text, 'Answer: got it gpt-5.4 token=none', 'prompt on stdin, model flag, colors and GH_TOKEN removed');
+        process.env.FAKE_FAIL = '1';
+        await assert.rejects(adapter.runTurn(bin, req()), (err: unknown) => err instanceof TurnError && /isn't signed in\. Sign in with your GitHub account/.test(err.message));
+      } finally {
+        delete process.env.FAKE_FAIL;
+        if (old === undefined) delete process.env.GH_TOKEN;
+        else process.env.GH_TOKEN = old;
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  ],
+  [
+    'sign-in: the page to open and codes, from what a CLI prints',
+    async () => {
+      assert.equal(
+        signInLink('Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\nhttps://auth.openai.com/oauth/authorize?response_type=code&client_id=app_X&state=abc.\n'),
+        'https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_X&state=abc',
+        'the https page, not the local server, without the full stop',
+      );
+      assert.equal(signInLink('To sign in, navigate to:\n    \x1b[1mhttps://ollama.com/connect?name=mac&key=c3NoLWVk\x1b[0m\n'), 'https://ollama.com/connect?name=mac&key=c3NoLWVk');
+      assert.equal(signInLink('Checking for updates…'), undefined);
+      assert.equal(deviceCode('Please visit https://github.com/login/device and enter code 8F3A-21BC to sign in.'), '8F3A-21BC');
+      assert.equal(deviceCode('https://x.ai/device?id=ABCD-1234'), undefined, 'no "code" said: not a code to type');
+      assert.ok(wantsPastedCode('Browser didn’t open? Use the url below to sign in\n\nhttps://claude.ai/oauth?x=1\n\nPaste code here if prompted >'));
+      assert.ok(!wantsPastedCode('Waiting for the browser…'));
+    },
+  ],
+  [
+    'open models: Ollama cloud names and the live cloud list',
+    async () => {
+      assert.equal(cloudLocalName('kimi-k3'), 'kimi-k3:cloud');
+      assert.equal(cloudLocalName('gpt-oss:120b'), 'gpt-oss:120b-cloud');
+      assert.equal(cloudLocalName('glm-5.4:cloud'), 'glm-5.4:cloud');
+      assert.ok(isCloudName(cloudLocalName('deepseek-v4.1-flash:1017')));
+      assert.equal(prettyCloudName('gpt-oss:120b-cloud'), 'Gpt-oss 120B');
+      assert.equal(prettyCloudName('deepseek-v4.1-flash:cloud'), 'Deepseek-v4.1-flash');
+      const list = cloudCatalog(
+        [
+          { name: 'deepseek-v4.1-flash', size: 486723007816, modified_at: '2026-10-17T03:00:00-07:00', capabilities: ['completion', 'thinking', 'tools', 'vision'] },
+          { name: 'gpt-oss:120b', size: 65290180781, modified_at: '2026-08-05T00:00:00Z', capabilities: ['completion', 'tools', 'thinking'] },
+          { name: 'clef:27b', size: 1, modified_at: '2026-11-01T00:00:00Z', capabilities: ['decision', 'vision'] },
+          { name: 'kimi-k3', size: 0, modified_at: '2026-12-01T00:00:00Z', capabilities: ['vision', 'thinking', 'completion', 'tools'] },
+        ],
+        '',
+      );
+      assert.deepEqual(list.map((m) => m.id), ['kimi-k3:cloud', 'deepseek-v4.1-flash:cloud', 'gpt-oss:120b-cloud'], 'newest first, no non-chat models');
+      assert.equal(list[0].sizeBytes, undefined);
+      assert.deepEqual(list[1].capabilities, ['thinking', 'tools', 'vision']);
+      assert.deepEqual(cloudCatalog([{ name: 'deepseek-v4-pro' }, { name: 'kimi-k3' }], 'DeepSeek').map((m) => m.id), ['deepseek-v4-pro:cloud']);
     },
   ],
 ];

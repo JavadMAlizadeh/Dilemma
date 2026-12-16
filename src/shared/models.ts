@@ -99,7 +99,25 @@ function validName(name: string): string | { error: string } {
   return name.toLowerCase().startsWith('library/') ? name.slice('library/'.length) : name;
 }
 
-/** Cloud models run on Ollama's servers, not on this computer, so Dilemma leaves them out. */
+/**
+ * Cloud models run on Ollama's servers, not on this computer: the Models window lists
+ * them apart, and they never count as downloads.
+ */
 export function isCloudName(name: string): boolean {
   return /(^|[:-])cloud$/i.test(name.trim());
+}
+
+/**
+ * The name the Ollama on this computer runs an ollama.com cloud model under:
+ * "kimi-k3" is "kimi-k3:cloud", "gpt-oss:120b" is "gpt-oss:120b-cloud".
+ */
+export function cloudLocalName(name: string): string {
+  const n = name.trim();
+  if (isCloudName(n)) return n;
+  return n.includes(':') ? `${n}-cloud` : `${n}:cloud`;
+}
+
+/** A short name for a cloud model: "gpt-oss:120b-cloud" is "Gpt-oss 120B". */
+export function prettyCloudName(name: string): string {
+  return prettyModelName(name.replace(/:cloud$/i, '').replace(/-cloud$/i, ''));
 }

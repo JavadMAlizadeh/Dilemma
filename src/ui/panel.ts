@@ -540,7 +540,7 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
         return;
       case 'modelSearch': {
         const query = str(msg.query).slice(0, 200);
-        const source = msg.source === 'hf' ? 'hf' : 'library';
+        const source = msg.source === 'hf' ? 'hf' : msg.source === 'cloud' ? 'cloud' : 'library';
         try {
           post({ type: 'catalog', source, query, items: await this.models.search(source, query) });
         } catch (err) {
@@ -576,6 +576,16 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
         return;
       case 'ollamaStart':
         await this.models.start();
+        return;
+      case 'cloudSignIn':
+        await this.models.signIn();
+        return;
+      case 'cloudSignOut':
+        await this.models.signOut();
+        return;
+      case 'cloudAdd':
+      case 'cloudRemove':
+        await this.models.setCloud(str(msg.name), msg.type === 'cloudAdd');
         return;
       case 'openUrl': {
         const url = str(msg.url);

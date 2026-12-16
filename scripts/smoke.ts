@@ -22,7 +22,7 @@ const log: Logger = {
 };
 
 const useOllama = process.argv.includes('--ollama');
-const ollama = new OllamaService(() => ({ url: '', path: '', contextLength: 0, keepAlive: '5m' }), log);
+const ollama = new OllamaService(() => ({ url: '', path: '', contextLength: 0, keepAlive: '5m', cloudModels: [] }), log);
 
 const settings = (): ProviderSettings => ({
   paths: { claude: '', codex: '', antigravity: '' },

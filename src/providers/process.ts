@@ -56,6 +56,19 @@ export interface RunOptions {
   onLine?: (line: string) => void;
   /** Called with stdout as it arrives (stdout is still collected unless onLine is set). */
   onData?: (chunk: string) => void;
+  /**
+   * For a conversation over stdin (a JSON-RPC agent): stdin stays open and this gets
+   * a way to write to it, close it, and end the process. `stdin` is ignored.
+   */
+  interactive?: (io: ProcessIO) => void;
+}
+
+export interface ProcessIO {
+  write(text: string): void;
+  /** Closes stdin; the process is expected to exit. */
+  end(): void;
+  /** Ends the process (and what it started). */
+  kill(): void;
 }
 
 export interface RunResult {
@@ -165,7 +178,18 @@ export function runProcess(o: RunOptions): Promise<RunResult> {
     });
     // The CLI may exit before reading all of stdin; that is reported through the exit code instead.
     child.stdin!.on('error', () => undefined);
-    child.stdin!.end(o.stdin ?? '');
+    if (o.interactive) {
+      const stdin = child.stdin!;
+      o.interactive({
+        write: (text) => {
+          if (!stdin.destroyed && stdin.writable) stdin.write(text);
+        },
+        end: () => {
+          if (!stdin.destroyed) stdin.end();
+        },
+        kill: () => kill(),
+      });
+    } else child.stdin!.end(o.stdin ?? '');
 
     const cleanup = () => {
       if (timer) clearTimeout(timer);

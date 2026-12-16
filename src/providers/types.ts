@@ -70,10 +70,12 @@ export interface AuthState {
 
 /** Sign-in support through the provider's CLI. */
 export interface ProviderAuth {
-  status(bin: string): Promise<AuthState>;
+  /** Absent when the CLI can't tell; Dilemma then doesn't know whether it is signed in. */
+  status?(bin: string): Promise<AuthState>;
   /** Arguments that start an interactive sign-in (run in a terminal). */
   loginArgs: string[];
-  logoutArgs: string[];
+  /** Absent when the CLI has no sign-out command. */
+  logoutArgs?: string[];
   /** Environment variables to remove for these commands. */
   dropEnv(): string[];
 }

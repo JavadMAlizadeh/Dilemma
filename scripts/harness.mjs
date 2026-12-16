@@ -54,8 +54,14 @@ const providers = [
     models: [
       { id: 'qwen3:14b', label: 'qwen3:14b', name: 'Qwen3 14B', description: '14.8B · Q4_K_M · reads files · thinks', efforts: ['none', 'high'] },
       { id: 'llama3.2:latest', label: 'llama3.2:latest', name: 'Llama3.2', description: '3.2B · Q4_K_M · reads files' },
+      { id: 'deepseek-v4.1-flash:cloud', label: 'deepseek-v4.1-flash:cloud', name: 'Deepseek-v4.1-flash', description: "runs on Ollama's servers · reads files · thinks", efforts: ['none', 'high'] },
     ],
     efforts: [], suggestedModel: 'qwen3:14b', suggestedEffort: '',
+  },
+  {
+    id: 'agent:grok', label: 'Grok Build', vendor: 'xAI', brand: 'Grok', color: '#8E7CC3', kind: 'agent', fileAccess: true, canSignIn: true, available: true, version: '0.9.4',
+    models: [{ id: '', label: 'Default' }, { id: 'grok-build', label: 'Grok Build', name: 'Grok Build' }, { id: 'grok-4.7', label: 'Grok 4.7', name: 'Grok 4.7' }],
+    efforts: [], suggestedModel: '', suggestedEffort: '',
   },
 ];
 
@@ -71,7 +77,15 @@ const modelsState = {
     { name: 'embeddinggemma:latest', label: 'Embeddinggemma', sizeBytes: 0.6 * GB, parameterSize: '307M', quantization: 'BF16', capabilities: ['embedding'] },
   ],
   downloads: [{ name: 'qwen4:35b-a3b', status: 'pulling 8e1f2a9c', completed: 13.4 * GB, total: 34.5 * GB }],
+  cloud: { signedIn: true, plan: 'free', added: ['deepseek-v4.1-flash:cloud'] },
 };
+const cloudItems = [
+  { source: 'cloud', id: 'kimi-k3:cloud', capabilities: ['vision', 'thinking', 'tools'], sizes: [], sizeBytes: 1560860324864 },
+  { source: 'cloud', id: 'glm-5.4:cloud', capabilities: ['thinking', 'tools', 'vision'], sizes: [] },
+  { source: 'cloud', id: 'deepseek-v4.1-flash:cloud', capabilities: ['thinking', 'tools', 'vision'], sizes: [], sizeBytes: 486723007816 },
+  { source: 'cloud', id: 'deepseek-v4-pro:0813-cloud', capabilities: ['tools', 'thinking'], sizes: [], sizeBytes: 892744322880 },
+  { source: 'cloud', id: 'gpt-oss:120b-cloud', capabilities: ['tools', 'thinking'], sizes: [], sizeBytes: 65290180781 },
+];
 const libraryItems = [
   { source: 'library', id: 'qwen4', description: "Qwen 4 is Alibaba's newest open model, fast and efficient, built for long, multi-step work like coding and agents.", capabilities: ['vision', 'tools', 'thinking'], sizes: ['35b-a3b'], downloads: 1471025, updated: 'December 15, 2026' },
   { source: 'library', id: 'bonsai-2', description: 'Small open models for phones and laptops.', capabilities: ['vision', 'tools', 'thinking'], sizes: ['2b', '4b', '9b', '27b'], downloads: 301278, updated: 'October 2, 2026' },
@@ -360,6 +374,24 @@ const scenarios = {
       modelVariants: { type: 'variants', source: 'hf', id: 'unsloth/Qwen3.8-27B-GGUF', items: hfVariants, note: 'Ollama can’t download a quantization that is split into parts; pick a single-file one.' },
     },
     click: ['.pop .segmented button:nth-child(3)', '.pop .model-row:nth-child(2) .model-head'],
+  },
+  'pop-models-cloud': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openModels' }],
+    replies: {
+      modelsOpen: { type: 'models', state: modelsState },
+      modelSearch: { type: 'catalog', source: 'cloud', query: '', items: cloudItems },
+    },
+    click: ['.pop .segmented button:nth-child(4)'],
+  },
+  'pop-models-cloud-signedout': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openModels' }],
+    replies: {
+      modelsOpen: { type: 'models', state: { ...modelsState, cloud: { signedIn: false, added: [] } } },
+      modelSearch: { type: 'catalog', source: 'cloud', query: '', items: cloudItems },
+    },
+    click: ['.pop .segmented button:nth-child(4)'],
   },
   'pop-models-missing': {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },

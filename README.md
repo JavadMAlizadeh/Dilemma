@@ -20,6 +20,7 @@
   <a href="#alignment"><img src="assets/nav/alignment.svg" height="36" alt="Alignment" /></a>
   <a href="#how-it-works"><img src="assets/nav/architecture.svg" height="36" alt="How it works" /></a>
   <a href="#settings"><img src="assets/nav/settings.svg" height="36" alt="Settings" /></a>
+  <a href="#privacy"><img src="assets/nav/privacy.svg" height="36" alt="Privacy" /></a>
 </p>
 
 </div>
@@ -29,6 +30,8 @@
 Dilemma is a VS Code extension for holding meetings with AI models. You put a question on the table, invite models from Claude Code, Codex and Antigravity (and GitHub Copilot, open models running on your own computer, or any command-line tool you add), and give each one a character. They argue it out critically, round by round, and you take part as one of the invitees. The meeting ends with a written conclusion: the decision, why, where people disagreed, risks, next steps and everyone's final position. Alignment cards in the chat chart how far the members' thinking overlaps in each round and at the end.
 
 Each invitee runs on the CLI of a coding agent you already use and are signed in to, or on an open model (Qwen, Llama, Gemma, Mistral, DeepSeek and thousands more) that Dilemma downloads and runs on your computer through Ollama. Dilemma needs no API keys of its own.
+
+**Your meetings stay yours.** Dilemma has no server, no account and no telemetry. It saves meetings only on your computer, never stores your passwords, tokens or account details, and sends a meeting only to the providers you seat in it. See [Privacy](#privacy).
 
 ## <a name="requirements" href="#requirements"><img src="assets/icons/requirements.svg" width="28" height="28" alt="" align="absmiddle" /></a> Requirements
 
@@ -40,18 +43,29 @@ Each invitee runs on the CLI of a coding agent you already use and are signed in
 | **Claude Code** (Anthropic) | `claude` | The binary bundled with the Claude Code extension, then `PATH`, `~/.local/bin`, `~/.claude/local` |
 | **Codex** (OpenAI) | `codex` | The binary bundled with the Codex extension (`openai.chatgpt`), then `PATH` |
 | **Antigravity** (Google) | `agy` | `~/.gemini/bin/agy` (installed by the Antigravity extension), then `PATH` |
+| **Grok Build** (xAI) | `grok` | `PATH`, then `~/.grok/bin`, `~/.local/bin`. Add it with **Add provider**. |
+| **GitHub Copilot CLI** (GitHub) | `copilot` | `PATH`. Add it with **Add provider**. |
 
 If a CLI lives somewhere else, set its path in the settings (see below). Run **Dilemma: Check Providers** to see what Dilemma found.
 
 ### <a name="signing-in" href="#signing-in"><img src="assets/icons/providers.svg" width="24" height="24" alt="" align="absmiddle" /></a> Signing in and out
 
-Dilemma checks whether each CLI is signed in whenever the view opens or VS Code regains focus, and treats a signed-out provider as unavailable. Open the **Providers** window (the plug icon in the composer, or `/providers`) and click a provider to sign in (a terminal runs `claude auth login`, `codex login` or `agy login`; Dilemma notices when it's done) or to sign out (`claude auth logout`, `codex logout`, `agy logout`). The CLIs share their sign-in with their VS Code extensions, so signing out in one signs out the other.
+Dilemma checks whether each provider is signed in whenever the view opens or VS Code regains focus, and treats a signed-out provider as unavailable. To sign in, open the **Providers** window (the plug icon in the composer, or `/providers`) and click the provider. It works the way Claude Code's own sign-in does:
+
+1. Dilemma starts the provider's sign-in (`claude auth login`, `codex login`, `agy login`, `grok login`, `copilot login`, or Ollama's sign-in link) and asks you before going further.
+2. **Open Sign-in Page** opens the provider's page in your browser, after VS Code's usual "open this website?" check. **Copy Link** lets you open it yourself. If the page asks for a code, Dilemma shows it to you.
+3. You sign in and authorize on the provider's own website. Dilemma waits, and notices when you're done.
+
+The provider's CLI (or Ollama) keeps the sign-in where it always does; Dilemma never sees your password or token and stores nothing about your account. If a CLI can't show a sign-in page, Dilemma offers to run its sign-in in a terminal instead.
+
+Signing out runs the CLI's own sign-out (`claude auth logout`, `codex logout`, `agy logout`, `grok logout`, `ollama signout`). The CLIs share their sign-in with their VS Code extensions, so signing out in one signs out the other.
 
 ### <a name="adding-providers" href="#adding-providers"><img src="assets/icons/providers.svg" width="24" height="24" alt="" align="absmiddle" /></a> Adding providers
 
 **Add provider** in the Providers window (or **Dilemma: Add Provider…**) adds a brand:
 
 - **Language models in VS Code.** Every model another extension offers through VS Code's language model API, grouped by vendor. GitHub Copilot is the usual one: add it and its models (GPT, Claude, Gemini and others, depending on your plan) become seats. The first turn asks you to allow Dilemma to use them. These invitees can open the meeting's folders through read-only tools Dilemma gives them.
+- **Agent CLIs.** Grok Build (xAI) and the GitHub Copilot CLI, once they're installed. Dilemma runs the official CLI on your own sign-in, read-only: Grok Build runs in its read-only sandbox, and Dilemma turns down everything it asks to do except reading and searching files; Copilot gets only its tools for viewing and searching files. Gemini CLI isn't offered, because Google's terms don't allow other apps to use its sign-in.
 - **A command-line tool.** Any CLI that takes a prompt and prints an answer, for example `ollama run {model}` or `copilot -p {prompt} --model {model}`. `{model}` becomes the invitee's model and `{prompt}` the prompt; without `{prompt}` the prompt goes to stdin. You list the model ids to offer.
 
 - **Open models (Ollama).** Opens the Models window; see [Open models](#open-models).
@@ -65,6 +79,7 @@ Dilemma can download open-weight models and hold meetings with them on your comp
 - **On this computer** lists the models Ollama has, with their size, parameters, quantization, context window and what they can do (*reads files*, *thinks*, *vision*). **Invite** seats an invitee on one; the bin deletes it.
 - **Ollama library** searches [ollama.com/library](https://ollama.com/library). Open a model to see its sizes and download one; *Other precisions and formats* shows the q8_0, fp16 and other builds of the same model.
 - **Hugging Face** searches every GGUF repository on [huggingface.co](https://huggingface.co/models?library=gguf) (trending ones first when you haven't typed anything). Open one to pick a quantization: Q4_K_M is marked *recommended*, smaller ones (Q3, IQ2) trade quality for memory, larger ones (Q6, Q8) the other way.
+- **Cloud** lists the large models Ollama runs on its own servers (DeepSeek V4, Kimi, GLM, gpt-oss and others), live from ollama.com. **Sign in to Ollama** connects this computer's Ollama to your ollama.com account in your browser, with no API key; **Add** makes a model available to invitees, with nothing to download. Cloud turns run on Ollama's servers, and Ollama bills their tokens to your ollama.com account.
 - **Download by name** takes anything Ollama can pull: `qwen3:8b`, `hf.co/owner/repo:Q4_K_M`, or a Hugging Face or ollama.com link.
 
 Each download shows whether it **fits** in this computer's memory (a model needs about its download size plus room for the conversation), a progress bar, and a × that stops it; downloading it again resumes where it stopped.
@@ -78,7 +93,7 @@ Things to know about open models:
 - **Files.** Models that can use tools (*reads files*) open the shared folders with the same read-only tools as Copilot models. The others only see attached files.
 - **Thinking.** For models that think before answering, the invitee's effort turns it off (`none`) or on (`high`; gpt-oss takes `low`, `medium` or `high`). Thinking is slower but often better.
 - **Context.** Dilemma sizes each turn's context window to its prompt, up to what the model supports, so long meetings aren't silently cut short. `dilemma.ollama.contextLength` fixes it instead.
-- **What can't be downloaded.** Cloud-only models in Ollama's library are left out, since they don't run on your computer. Ollama can't download a GGUF quantization that is split into several files; those are listed with their number of parts. Gated Hugging Face repositories need you to accept their terms on Hugging Face and to add your Ollama key (the text of `~/.ollama/id_ed25519.pub`) at [huggingface.co/settings/keys](https://huggingface.co/settings/keys).
+- **What can't be downloaded.** Cloud models aren't downloads, so the library leaves them out; they are in the **Cloud** tab. Ollama can't download a GGUF quantization that is split into several files; those are listed with their number of parts. Gated Hugging Face repositories need you to accept their terms on Hugging Face and to add your Ollama key (the text of `~/.ollama/id_ed25519.pub`) at [huggingface.co/settings/keys](https://huggingface.co/settings/keys).
 
 ## <a name="install" href="#install"><img src="assets/icons/install.svg" width="28" height="28" alt="" align="absmiddle" /></a> Install
 
@@ -193,12 +208,14 @@ Invitees are meant to talk, not act:
 Alignment maps run the same way on the conclusion writer's seat. The model gets the transcript up to the end of that stage and returns the positions, pairwise agreement scores and, for the final stage, each member's agreement with the decision, as JSON. The scores are the model's judgement, not a measurement: read them as a summary of the discussion.
 
 - **GitHub Copilot and other VS Code models** get three read-only tools from Dilemma (list, read and search files), limited to the meeting's folders.
+- **Grok Build** runs over the Agent Client Protocol (`grok agent stdio`) in its read-only sandbox, with its file-writing tool and cross-session memory off. Dilemma answers every permission request itself: reading and searching are allowed, edits, commands and web fetches are refused.
+- **GitHub Copilot CLI** gets the prompt on stdin and only its `view`, `glob` and `grep` tools; shell and file writes are denied, and your custom instructions and built-in MCP servers are left out.
 - **Command-line tools** run in the first folder and are told where the others are; whether they read them depends on the tool.
-- **Open models** run through Ollama's API on your computer (`http://127.0.0.1:11434`, or `dilemma.ollama.url`). Models that can use tools get the same three read-only file tools; nothing leaves your computer except the downloads themselves.
+- **Open models** run through Ollama's API on your computer (`http://127.0.0.1:11434`, or `dilemma.ollama.url`). Models that can use tools get the same three read-only file tools; nothing leaves your computer except the downloads themselves. Cloud models are the exception: Ollama sends their turns to its servers.
 
 Without folders, invitees run in an empty folder inside Dilemma's storage. With them, they run in the first added folder (or your workspace folder, when **Invitees may read this workspace** is on).
 
-Meetings are saved as JSON files in VS Code's global storage for the extension. On macOS that's `~/Library/Application Support/Code/User/globalStorage/dilemma.dilemma/meetings`. Nothing is sent anywhere except to the providers you seat.
+Meetings are saved as JSON files on your computer; [Privacy](#privacy) says where, and what else Dilemma keeps.
 
 ### Claude Code and `ANTHROPIC_API_KEY`
 
@@ -225,12 +242,46 @@ If `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set in your environment (for
 | `dilemma.ollama.path` | | Path to `ollama`, if Dilemma doesn't find it. |
 | `dilemma.ollama.contextLength` | `0` | Context window for open-model turns, in tokens. `0` sizes it to each turn. |
 | `dilemma.ollama.keepAlive` | `10m` | How long Ollama keeps a model loaded after a turn (`0` unloads it at once). |
-| `dilemma.customProviders` | `[]` | Providers you added: VS Code language model vendors, Ollama and command-line tools. |
+| `dilemma.ollama.cloudModels` | `[]` | Ollama cloud models invitees can use, added from the **Cloud** tab. |
+| `dilemma.customProviders` | `[]` | Providers you added: VS Code language model vendors, Ollama, agent CLIs and command-line tools. |
 | `dilemma.hiddenProviders` | `[]` | Built-in providers you removed. |
 
 The path settings are machine-specific and never sync between computers.
 
 Model lists come from each provider: Claude Code's aliases and current model ids, the models Codex lists in `~/.codex/models_cache.json`, the output of `agy models`, and the chat models Ollama has downloaded.
+
+## <a name="privacy" href="#privacy"><img src="assets/icons/privacy.svg" width="28" height="28" alt="" align="absmiddle" /></a> Privacy
+
+Dilemma runs on your computer, inside VS Code. It has no server and no account of its own, and it collects no telemetry or analytics. What it keeps stays on your computer.
+
+**What Dilemma keeps, on your computer only**
+
+- **Your meetings**: your name as it appears in the meeting, the dilemma, the background, the text of attached files, the transcript, the conclusion and the alignment maps. Each meeting is a JSON file in VS Code's storage for the extension:
+  - macOS: `~/Library/Application Support/Code/User/globalStorage/dilemma.dilemma/meetings`
+  - Windows: `%APPDATA%\Code\User\globalStorage\dilemma.dilemma\meetings`
+  - Linux: `~/.config/Code/User/globalStorage/dilemma.dilemma/meetings`
+
+  They are never uploaded, and VS Code's Settings Sync doesn't copy them to other computers. Delete meetings on the **Meetings** page (`/history`; **Select** deletes several at once), which removes their files, or delete the folder.
+- **Text you haven't sent yet**, so it's still in the composer when you come back.
+- **Your Dilemma settings**: the providers you added, paths, model names and, if you set it, `dilemma.yourName`. They're ordinary VS Code settings. If you use Settings Sync, VS Code syncs them like your other settings, except the paths.
+- **The Dilemma log** (**Dilemma: Show Log**): which provider and model ran each turn, the folders it ran in, and error messages. VS Code keeps it with its other logs on your computer.
+
+**What Dilemma never stores**
+
+Passwords, tokens or API keys; sign-in links or codes; the name or email address of your accounts. You sign in on each provider's own website ([Signing in](#signing-in)), and the provider's CLI or Ollama keeps that sign-in, as it does when you use it without Dilemma. Dilemma only shows how you're signed in, such as "Claude Pro" or Ollama's "free plan", and forgets it when VS Code closes.
+
+**What leaves your computer**
+
+- **A turn goes to that invitee's provider.** To answer, an invitee's model needs the meeting: the dilemma, the background, attached files, the transcript so far, and any files it opens in the folders you share. Dilemma sends that to the provider you seated it on, and to no one else: Anthropic (Claude Code), OpenAI (Codex), Google (Antigravity), xAI (Grok Build), GitHub (Copilot), the extension behind a VS Code language model, or ollama.com for Ollama cloud models. Each provider handles it under its own terms and privacy policy, as in its own chat, so seat only providers you're comfortable sharing the meeting with.
+- **Open models on your computer send nothing.** Their turns run on your own computer through Ollama.
+- **Finding models.** Searches in the Models window go to ollama.com or huggingface.co, which is also where downloads come from. The Cloud tab reads the public list of cloud models from ollama.com.
+
+**What invitees can do on your computer**
+
+Invitees read; they never change anything. Dilemma runs every provider in its read-only mode: no file edits, and no commands that change anything ([How it works](#how-it-works) has the details for each provider). How far they can read depends on the provider:
+
+- **Claude Code, the GitHub Copilot CLI, VS Code models and open models** can open only the folders you share. Without shared folders they see no files at all, only what you attach.
+- **Codex, Antigravity and Grok Build** read through their own read-only sandboxes. Those stop any writing, but they don't limit reading to the shared folders, and Codex can also search the web. If a computer has files that shouldn't reach those providers, keep them out of meetings there.
 
 ## <a name="troubleshooting" href="#troubleshooting"><img src="assets/icons/troubleshooting.svg" width="28" height="28" alt="" align="absmiddle" /></a> Troubleshooting
 
