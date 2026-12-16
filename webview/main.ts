@@ -97,6 +97,8 @@ let openEntry: string | undefined;
 const showAllVariants = new Set<string>();
 let pullName = '';
 const OLLAMA_ID = 'ollama';
+/** Where the Models window was opened from, for its back arrow. */
+let modelsFrom: 'addProvider' | 'providers' | undefined;
 
 const sent: string[] = [];
 let sentIndex = -1;
@@ -272,6 +274,7 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       renderModels();
       break;
     case 'openModels':
+      modelsFrom = msg.from;
       openPop('models');
       break;
   }
@@ -1015,7 +1018,15 @@ const COMMANDS: Command[] = [
     run: () => void post({ type: 'copyText', text: meeting!.conclusion ?? '' }),
   },
   { name: 'providers', group: 'Session', desc: 'Sign in or out, add or remove providers', run: () => openPop('providers') },
-  { name: 'models', group: 'Session', desc: 'Download open models and run them on this computer', run: () => openPop('models') },
+  {
+    name: 'models',
+    group: 'Session',
+    desc: 'Download open models and run them on this computer',
+    run: () => {
+      modelsFrom = undefined;
+      openPop('models');
+    },
+  },
   { name: 'help', group: 'Session', desc: 'List the commands', run: () => helpText() },
 ];
 
@@ -2054,7 +2065,10 @@ function providersPop(): HTMLElement[] {
         small: true,
         title: 'GitHub Copilot and other models VS Code offers, or any command-line tool',
       }),
-      button('Open models', 'download', () => openPop('models'), {
+      button('Open models', 'download', () => {
+        modelsFrom = 'providers';
+        openPop('models');
+      }, {
         small: true,
         title: 'Download open models (Qwen, Llama, Gemma, Mistral, DeepSeek…) and run them on this computer with Ollama',
       }),
@@ -2242,7 +2256,7 @@ function modelsPop(): HTMLElement[] {
       }
     },
   });
-  return popShell(
+  const shell = popShell(
     'Open models',
     'chip',
     'Download open-weight models and hold meetings with them on this computer.',
@@ -2257,6 +2271,19 @@ function modelsPop(): HTMLElement[] {
       h('div', { class: 'models-byname' }, byName, button('Download', 'download', pullByName, { small: true })),
     ),
   );
+  if (modelsFrom) {
+    const from = modelsFrom;
+    shell[0].prepend(
+      button('', 'back', () => {
+        modelsFrom = undefined;
+        // Back to the Providers window; from Add provider, its list opens over it again.
+        openPop('providers');
+        if (from === 'addProvider') post({ type: 'addProvider' });
+      }, { kind: 'ghost', title: from === 'addProvider' ? 'Back to Add provider' : 'Back to Providers' }),
+    );
+    shell[0].classList.add('has-back');
+  }
+  return shell;
 }
 
 function pullByName(): void {

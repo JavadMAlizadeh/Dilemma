@@ -569,7 +569,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return;
     }
     if (pick.action === 'ollama') {
-      await view.openModels();
+      await view.openModels('addProvider');
       return;
     }
     if (pick.action === 'settings') {

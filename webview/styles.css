@@ -955,6 +955,12 @@ body.drafting .chat-head {
 .pop-head > .icon {
   margin-top: 2px;
 }
+.pop-head.has-back {
+  padding-left: 6px;
+}
+.pop-head.has-back > .btn:first-child {
+  margin: -3px -4px 0 0;
+}
 .pop-head h2 {
   margin: 0;
   font-size: 1.02em;

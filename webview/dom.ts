@@ -85,6 +85,7 @@ export const ICONS = {
   sliders: '<path d="M3 4.5h6M12 4.5h1M3 11.5h1M7 11.5h6"/><circle cx="10.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="11.5" r="1.5"/>',
   slash: '<path d="M10.5 2.5 5.5 13.5"/>',
   chevron: '<path d="M4.5 6.5 8 10l3.5-3.5"/>',
+  back: '<path d="M13 8H3.5M7.5 4 3.5 8l4 4"/>',
   plug: '<path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11.5v2"/>',
   history: '<path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.5 2.8v2.6h2.6"/><path d="M8 5.3v2.9l1.9 1.2"/>',
   check: '<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>',

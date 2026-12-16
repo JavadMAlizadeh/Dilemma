@@ -290,7 +290,7 @@ const scenarios = {
   },
   'pop-models': {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
-    after: [{ type: 'openModels' }],
+    after: [{ type: 'openModels', from: 'addProvider' }],
     replies: { modelsOpen: { type: 'models', state: modelsState } },
   },
   'pop-models-library': {

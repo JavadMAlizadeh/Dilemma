@@ -181,10 +181,10 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
   }
 
   /** Opens the Models window, where open models are downloaded. */
-  async openModels(): Promise<void> {
+  async openModels(from?: 'addProvider'): Promise<void> {
     await vscode.commands.executeCommand(`${MeetingView.viewId}.focus`);
     for (let i = 0; i < 40 && !this.ready; i++) await new Promise((r) => setTimeout(r, 100));
-    this.post({ type: 'openModels' });
+    this.post({ type: 'openModels', from });
   }
 
   resolveWebviewView(view: vscode.WebviewView): void {

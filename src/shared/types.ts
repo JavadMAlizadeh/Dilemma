@@ -356,8 +356,8 @@ export type HostToWebview =
   | { type: 'models'; state: ModelsState }
   | { type: 'catalog'; source: CatalogSource; query: string; items?: CatalogModel[]; error?: string }
   | { type: 'variants'; source: CatalogSource; id: string; items?: CatalogVariant[]; note?: string; error?: string }
-  /** Open the Models window (from the command palette). */
-  | { type: 'openModels' };
+  /** Open the Models window; from: what the back arrow returns to. */
+  | { type: 'openModels'; from?: 'addProvider' };
 
 /** What can change in a meeting that has started. */
 export interface MeetingPatch {
