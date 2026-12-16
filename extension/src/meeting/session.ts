@@ -344,6 +344,26 @@ export class MeetingSession {
     if (m.status === 'concluded' && !have.has('final') && stageHasSpeech(m, 'final')) this.requestAlignment('final', true);
   }
 
+  /**
+   * Picks up maps that never finished: a stage with no snapshot at all (not even an error) was cut off,
+   * e.g. by a VS Code reload while it was being mapped. Called when the meeting is opened; honours the
+   * meeting's setting, like the automatic maps after each round. A round still being spoken is left alone.
+   */
+  resumeAlignment(): void {
+    const m = this.meeting;
+    if (m.status === 'draft' || this.disposed || !m.settings.trackAlignment) return;
+    const seen = new Set((m.alignment ?? []).map((x) => x.stage));
+    const speakers = aiParticipants(m).filter((p) => !p.muted);
+    for (let r = 1; r <= m.round; r++) {
+      const st = stageOfRound(r);
+      if (seen.has(st) || !stageHasSpeech(m, st)) continue;
+      const finished =
+        r < m.round || m.status === 'concluded' || speakers.every((p) => m.messages.some((x) => x.round === r && x.kind === 'speech' && x.speakerId === p.id));
+      if (finished) this.requestAlignment(st);
+    }
+    if (m.status === 'concluded' && !seen.has('final') && stageHasSpeech(m, 'final')) this.requestAlignment('final');
+  }
+
   dispose(): void {
     this.disposed = true;
     for (const a of this.analyses.values()) a.abort();

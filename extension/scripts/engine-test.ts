@@ -90,14 +90,18 @@ function setup(
     delay?: number;
     failOnce?: { name: string; kind?: string }[];
     alignment?: boolean;
+    /** A new session for this meeting, as after a VS Code reload; its settings are kept. */
+    meeting?: Meeting;
   } = {},
 ) {
-  const meeting = createMeeting({ userName: 'Sam', providers, rounds: opts.rounds ?? 1, agenda: 'Test dilemma?' });
-  // Engine tests use short fixture names; seat names have tests of their own.
-  meeting.participants.filter((p) => p.kind === 'ai').forEach((p, i) => (p.name = ['Ada', 'Max', 'Nova'][i]));
-  meeting.settings.pauseAfterRound = opts.pause ?? false;
-  meeting.settings.closingStatements = opts.closing ?? true;
-  meeting.settings.trackAlignment = opts.alignment ?? false;
+  const meeting = opts.meeting ?? createMeeting({ userName: 'Sam', providers, rounds: opts.rounds ?? 1, agenda: 'Test dilemma?' });
+  if (!opts.meeting) {
+    // Engine tests use short fixture names; seat names have tests of their own.
+    meeting.participants.filter((p) => p.kind === 'ai').forEach((p, i) => (p.name = ['Ada', 'Max', 'Nova'][i]));
+    meeting.settings.pauseAfterRound = opts.pause ?? false;
+    meeting.settings.closingStatements = opts.closing ?? true;
+    meeting.settings.trackAlignment = opts.alignment ?? false;
+  }
   const calls: Call[] = [];
   const prompts: string[] = [];
   const failOnce = [...(opts.failOnce ?? [])];
@@ -238,6 +242,38 @@ const tests: [string, () => Promise<void>][] = [
       session.analyze();
       await settled(session);
       assert.ok(!meeting.alignment?.find((s) => s.stage === 'r1')?.error);
+    },
+  ],
+  [
+    'maps cut off by a reload are picked up when the meeting opens again; failed ones wait to be asked',
+    async () => {
+      const first = setup({ rounds: 2, closing: false, alignment: true, failOnce: [{ name: 'analyst', kind: '1' }] });
+      first.session.start();
+      await settled(first.session);
+      assert.ok(first.meeting.alignment?.find((s) => s.stage === 'r1')?.error, 'r1 failed');
+      // The reload cut off r2 and the final map: they left no snapshot at all.
+      first.meeting.alignment = first.meeting.alignment?.filter((s) => s.stage === 'r1');
+      first.session.dispose();
+      const again = setup({ meeting: first.meeting });
+      again.session.resumeAlignment();
+      await settled(again.session);
+      assert.deepEqual(again.calls.filter((c) => c.name === 'analyst').map((c) => c.kind), ['2', 'final'], 'only the cut-off stages');
+      assert.ok(again.meeting.alignment?.find((s) => s.stage === 'r1')?.error, 'the failed stage is not retried on its own');
+      again.session.resumeAlignment();
+      await settled(again.session);
+      assert.equal(again.calls.filter((c) => c.name === 'analyst').length, 2, 'opening again maps nothing twice');
+    },
+  ],
+  [
+    'with alignment off, opening a meeting maps nothing on its own',
+    async () => {
+      const first = setup({ rounds: 1, closing: false });
+      first.session.start();
+      await settled(first.session);
+      const again = setup({ meeting: first.meeting });
+      again.session.resumeAlignment();
+      await settled(again.session);
+      assert.equal(again.calls.filter((c) => c.name === 'analyst').length, 0);
     },
   ],
   [

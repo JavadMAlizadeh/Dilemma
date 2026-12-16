@@ -323,6 +323,8 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
         session.on('reset', (e) => this.post({ type: 'reset', ...e })),
         session.on('turnEnd', (e) => this.post({ type: 'turnEnd', ...e })),
       );
+      // Maps cut off before they finished (a reload mid-map) start again on their own.
+      session.resumeAlignment();
     }
     this.updateDescription();
   }

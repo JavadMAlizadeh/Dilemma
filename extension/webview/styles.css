@@ -1922,9 +1922,6 @@ body.drafting .chat-head {
   flex-direction: column;
   gap: 6px;
 }
-.align-card.prompt .btn {
-  align-self: flex-start;
-}
 
 /* ---------------------------------------------------------------- narrow (sidebar) */
 

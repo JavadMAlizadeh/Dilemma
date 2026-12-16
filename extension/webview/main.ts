@@ -1482,10 +1482,15 @@ function floorBar(): { actions: HTMLElement[]; hint?: string } | undefined {
   const s = session;
   if (!m || m.status === 'draft' || s?.running) return undefined;
   if (m.status === 'concluded') {
+    // Stages without a map (mapping is off, or it failed) can be mapped from here; cut-off maps resume on their own.
+    const missing = unmappedStages(m, s);
     return {
       actions: [
         link('Export minutes', 'Save the minutes as Markdown', () => post({ type: 'exportMinutes' })),
         link('Reopen', 'Reopen the meeting for more discussion (or just write below)', () => post({ type: 'reopen' })),
+        ...(missing.length
+          ? [link('Map the alignment', `${missing.length === 1 ? 'One stage has' : `${missing.length} stages have`} no map yet: see who agrees with whom and how positions moved`, () => post({ type: 'analyze' }))]
+          : []),
       ],
     };
   }
@@ -3199,18 +3204,6 @@ function renderTranscript(forceScroll = false): void {
     for (const n of notices) items.push({ ts: n.ts, el: () => noticeEl(n) });
     items.sort((a, b) => a.ts - b.ts);
     nodes.push(...items.map((x) => x.el()));
-    const missing = unmappedStages(meeting, session);
-    if (meeting.status === 'concluded' && missing.length && !session?.running) {
-      nodes.push(
-        h(
-          'div',
-          { class: 'align-card prompt' },
-          h('div', { class: 'ac-head' }, h('span', { class: 'ac-icon' }), h('span', { class: 'ac-title' }, 'Alignment')),
-          h('p', { class: 'muted small' }, `${missing.length === 1 ? 'One stage has' : `${missing.length} stages have`} no map yet. Mapping shows who agrees with whom and how positions moved.`),
-          button(missing.length === 1 ? 'Map it' : `Map ${missing.length} stages`, 'refresh', () => post({ type: 'analyze' }), { small: true }),
-        ),
-      );
-    }
   }
   els.list.replaceChildren(...nodes);
   if (live && meeting.messages.some((x) => x.id === live!.messageId)) {

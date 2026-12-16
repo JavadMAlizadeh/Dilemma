@@ -303,6 +303,10 @@ const scenarios = {
     init: { type: 'init', meeting: meetingDone, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'concluded' } },
     after: [],
   },
+  'done-unmapped': {
+    init: { type: 'init', meeting: { ...meetingDone, alignment: (meetingDone.alignment ?? []).filter((x) => x.stage !== 'final') }, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'concluded' } },
+    after: [],
+  },
   'align-round': {
     init: { type: 'init', meeting: { ...meetingDone, status: 'active', conclusion: undefined, messages: transcript.concat([msg('system', 'system', 'Round 2 of 3'), { ...msg('p-ada', 'speech', 'Still no hot path named.'), round: 2 }, { ...msg('system', 'system', 'Round 3 of 3'), round: 3 }, { ...msg('p-max', 'speech', 'Pricing engine it is.'), round: 3 }]), alignment: [...alignment.slice(0, 1), { stage: 'r2', round: 2, ts: 5, analystId: 'p-ada', error: 'Claude Code took longer than 600 s and was stopped.', groups: [], positions: [], agreement: [], summary: '' }] }, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'discussion', running: true, speakingId: 'p-nova', speakingKind: 'speech', queue: [], analyzing: ['r3'] } },
     after: [{ type: 'turnStart', messageId: 'live2', participantId: 'p-nova', kind: 'speech', round: 3 }],
