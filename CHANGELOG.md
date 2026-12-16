@@ -11,6 +11,9 @@
 - Drop or paste files on the composer to attach them. Pasted text stays text in the box, however long. Files can be attached during the meeting too: they go with your remark and every invitee sees them from then on.
 - Rounds, answer length, order, chair, the floor and folders can be changed while the meeting runs.
 - Alignment is in the chat: a card after each round, and after the conclusion the agreement with the decision and how the meeting evolved. The separate Alignment view is gone.
+- Mute an invitee for as many rounds as you like: they sit out the rounds and closing statements until you unmute them, but still answer @mentions. Use the speaker icon on their card, or `/mute` and `/unmute`.
+- Past meetings open in a **Meetings** window inside the view (the clock icon or `/history`), listed by short titles, with search and **New meeting**.
+- The line above the composer while someone speaks is just **esc to stop**.
 - The view remembers unsent text, and Up and Down recall what you sent.
 
 ## 0.3.0

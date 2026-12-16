@@ -815,6 +815,23 @@ body.drafting .chat-head {
 .seat-chip.next .dot {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 35%, transparent);
 }
+.seat-chip .seat-muted {
+  display: inline-flex;
+  color: var(--c);
+}
+.seat-chip .seat-muted svg {
+  width: 13px;
+  height: 13px;
+}
+.seat-chip.muted .seat-model,
+.seat-chip.muted .seat-effort {
+  color: var(--muted);
+  opacity: 0.7;
+}
+.person-row.muted .avatar,
+.person-row.muted .person-text {
+  opacity: 0.55;
+}
 .seat-chip.broken .seat-model {
   color: var(--error);
   text-decoration: line-through;
@@ -1253,6 +1270,70 @@ body.drafting .chat-head {
 }
 .prov-row.missing .person-name {
   color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- meetings (history) */
+
+.history-top {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.history-top .models-search {
+  flex: 1;
+  min-width: 0;
+}
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 7px;
+}
+.history-row:hover,
+.history-row:focus-within {
+  background: var(--hover);
+}
+.history-row.current .history-title {
+  font-weight: 600;
+}
+.history-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.history-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-actions {
+  display: flex;
+  opacity: 0;
+}
+.history-row:hover .history-actions,
+.history-row:focus-within .history-actions {
+  opacity: 1;
+}
+.live-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
 }
 
 /* ---------------------------------------------------------------- open models */

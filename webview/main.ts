@@ -11,6 +11,7 @@ import type {
   CatalogModel,
   CatalogSource,
   CatalogVariant,
+  HistoryItem,
   LocalModel,
   ModelsState,
   HostToWebview,
@@ -71,7 +72,7 @@ let notices: Notice[] = [];
 /** Files to send with your next remark, in a meeting that has started. */
 let outgoing: Attachment[] = [];
 
-type PopKind = 'files' | 'invitees' | 'settings' | 'providers' | 'models';
+type PopKind = 'files' | 'invitees' | 'settings' | 'providers' | 'models' | 'history';
 let pop: { kind: PopKind; focus?: string } | undefined;
 /** The invitee whose details are open in the Invitees window. */
 let expanded: string | undefined;
@@ -96,6 +97,9 @@ let openEntry: string | undefined;
 const showAllVariants = new Set<string>();
 let pullName = '';
 const OLLAMA_ID = 'ollama';
+/** The meetings for the Meetings window, newest first, and what its search box holds. */
+let historyItems: HistoryItem[] | undefined;
+let historyQuery = '';
 /** Where the Models window was opened from, for its back arrow. */
 let modelsFrom: 'addProvider' | 'providers' | undefined;
 
@@ -275,6 +279,13 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
     case 'openModels':
       modelsFrom = msg.from;
       openPop('models');
+      break;
+    case 'history':
+      historyItems = msg.items;
+      renderHistory();
+      break;
+    case 'openHistory':
+      openPop('history');
       break;
   }
 });
@@ -950,6 +961,34 @@ const COMMANDS: Command[] = [
       return `${p.name} speaks next.`;
     },
   },
+  {
+    name: 'mute',
+    group: 'In the meeting',
+    desc: 'An invitee sits out the rounds until unmuted',
+    available: started,
+    args: [{ name: 'invitee', kind: 'invitee', options: inviteeOpts }],
+    run: ([q]) => {
+      const p = findInvitee(q);
+      if (typeof p === 'string') return { error: p };
+      if (p.muted) return `${p.name} is already muted.`;
+      setMuted(p, true);
+      return `${p.name} is muted. @mentions still reach them.`;
+    },
+  },
+  {
+    name: 'unmute',
+    group: 'In the meeting',
+    desc: 'A muted invitee speaks again from the next round',
+    available: started,
+    args: [{ name: 'invitee', kind: 'invitee', options: inviteeOpts }],
+    run: ([q]) => {
+      const p = findInvitee(q);
+      if (typeof p === 'string') return { error: p };
+      if (!p.muted) return `${p.name} isn't muted.`;
+      setMuted(p, false);
+      return `${p.name} speaks again from the next round.`;
+    },
+  },
   { name: 'continue', group: 'In the meeting', desc: 'Resume, or start the next round', available: started, run: () => void post({ type: 'continue' }) },
   { name: 'pause', group: 'In the meeting', desc: 'Stop after the current speaker', available: started, run: () => void post({ type: 'pause' }) },
   { name: 'stop', group: 'In the meeting', desc: 'Cut the current speaker off now (Esc)', available: started, run: () => void post({ type: 'stop' }) },
@@ -1006,7 +1045,7 @@ const COMMANDS: Command[] = [
   },
   // ---- session
   { name: 'new', group: 'Session', desc: 'Start a new meeting', run: () => void post({ type: 'newMeeting' }) },
-  { name: 'history', group: 'Session', desc: 'Open a past meeting', run: () => void post({ type: 'history' }) },
+  { name: 'history', group: 'Session', desc: 'Open a past meeting', run: () => openPop('history') },
   { name: 'export', aliases: ['minutes'], group: 'Session', desc: 'Save the minutes as Markdown', available: started, run: () => void post({ type: 'exportMinutes' }) },
   { name: 'duplicate', group: 'Session', desc: 'New meeting with the same setup', run: () => void post({ type: 'duplicate' }) },
   {
@@ -1221,19 +1260,20 @@ function seatChip(p: Participant): HTMLElement {
     `${p.name}${p.role ? ` — ${p.role}` : ''}`,
     seatText(p),
     broken ? (prov ? `${prov.label} isn't available: ${prov.error ?? 'not found'}` : 'Its provider is no longer set up') : '',
-    isDraft() ? 'Click to change the model or character' : speaking ? 'Speaking' : 'Click to see the invitee or give them the floor',
+    p.muted && !isDraft() ? 'Muted: sits out the rounds until you unmute them' : '',
+    isDraft() ? 'Click to change the model or character' : speaking ? 'Speaking' : 'Click to mute them or give them the floor',
   ]
     .filter(Boolean)
     .join('\n');
   return h(
     'button',
     {
-      class: `seat-chip${speaking ? ' speaking' : ''}${next ? ' next' : ''}${broken ? ' broken' : ''}${pop?.kind === 'invitees' && pop.focus === p.id ? ' on' : ''}`,
+      class: `seat-chip${speaking ? ' speaking' : ''}${next ? ' next' : ''}${broken ? ' broken' : ''}${p.muted && !isDraft() ? ' muted' : ''}${pop?.kind === 'invitees' && pop.focus === p.id ? ' on' : ''}`,
       style: { '--c': p.color },
       title: tip,
       onclick: () => openPop('invitees', p.id),
     },
-    h('span', { class: 'dot' }),
+    p.muted && !isDraft() ? h('span', { class: 'seat-muted' }, icon('muted')) : h('span', { class: 'dot' }),
     h('span', { class: 'seat-model' }, modelName(prov, p.model)),
     p.effort ? h('span', { class: 'seat-effort' }, cap(p.effort)) : null,
   );
@@ -1304,15 +1344,6 @@ function renderToolbar(): void {
 const SPIN = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢'];
 let spinTimer = 0;
 
-function activityText(p: Participant | undefined, kind: TurnKind | undefined): string {
-  const name = p?.name ?? 'The invitee';
-  const activity = session?.activity;
-  if (activity && activity !== 'thinking') return `${name} is ${activity}`;
-  if (kind === 'conclusion') return `${name} is writing the conclusion`;
-  if (kind === 'closing') return `${name} is giving a closing statement`;
-  return live?.text ? `${name} is speaking` : `${name} is thinking`;
-}
-
 function renderActivity(): void {
   if (!els || !meeting) return;
   const s = session;
@@ -1324,20 +1355,11 @@ function renderActivity(): void {
     return;
   }
   els.activity.classList.remove('hidden');
-  const p = s.speakingId ? participantById(s.speakingId) : undefined;
-  const spin = h('span', { class: 'spin', style: { '--c': p?.color ?? 'var(--fg)' } }, SPIN[0]);
-  if (!spinTimer) {
-    let i = 0;
-    spinTimer = window.setInterval(() => {
-      i = (i + 1) % SPIN.length;
-      const el = els?.activity.querySelector('.spin');
-      if (el) el.textContent = SPIN[i];
-    }, 120);
-  }
   if (s.running) {
+    // Who is speaking shows in the chat; this line only says how to stop.
+    if (spinTimer) clearInterval(spinTimer);
+    spinTimer = 0;
     els.activity.replaceChildren(
-      spin,
-      h('span', { class: 'act-text' }, `${activityText(p, s.speakingKind)}…`),
       h('span', { class: 'act-hint' }, s.pauseRequested ? 'pausing after this speaker' : 'esc to stop'),
       h(
         'span',
@@ -1348,9 +1370,18 @@ function renderActivity(): void {
           : null,
       ),
     );
-  } else {
-    els.activity.replaceChildren(spin, h('span', { class: 'act-text muted' }, 'Mapping the alignment…'));
+    return;
   }
+  const spin = h('span', { class: 'spin', style: { '--c': 'var(--fg)' } }, SPIN[0]);
+  if (!spinTimer) {
+    let i = 0;
+    spinTimer = window.setInterval(() => {
+      i = (i + 1) % SPIN.length;
+      const el = els?.activity.querySelector('.spin');
+      if (el) el.textContent = SPIN[i];
+    }, 120);
+  }
+  els.activity.replaceChildren(spin, h('span', { class: 'act-text muted' }, 'Mapping the alignment…'));
 }
 
 function renderQueued(): void {
@@ -1424,6 +1455,10 @@ function renderChips(): void {
 
 function openPop(kind: PopKind, focus?: string): void {
   pop = { kind, focus };
+  if (kind === 'history') {
+    historyQuery = '';
+    post({ type: 'history' });
+  }
   if (kind === 'models') {
     post({ type: 'modelsOpen' });
     if (modelTab !== 'installed') searchCatalog(modelTab, false);
@@ -1489,6 +1524,9 @@ function renderPop(): void {
       break;
     case 'models':
       content = modelsPop();
+      break;
+    case 'history':
+      content = historyPop();
       break;
   }
   els.pop.replaceChildren(...content);
@@ -1664,13 +1702,23 @@ function youRow(): HTMLElement | null {
   );
 }
 
+/** Mutes or unmutes an invitee in a meeting that has started. */
+function setMuted(p: Participant, muted: boolean): void {
+  p.muted = muted || undefined;
+  post({ type: 'mute', participantId: p.id, muted });
+  renderToolbar();
+  renderPop();
+  renderFloor();
+}
+
 function inviteeRow(p: Participant): HTMLElement {
   const draft = isDraft();
   const open = draft && expanded === p.id;
   const prov = providerInfo(p.provider);
   const s = session;
   const speaking = s?.speakingId === p.id;
-  const row = h('div', { class: `person-row${open ? ' open' : ''}${speaking ? ' speaking' : ''}`, style: { '--c': p.color }, 'data-id': p.id });
+  const muted = !draft && !!p.muted;
+  const row = h('div', { class: `person-row${open ? ' open' : ''}${speaking ? ' speaking' : ''}${muted ? ' muted' : ''}`, style: { '--c': p.color }, 'data-id': p.id });
   const line = h(
     'div',
     {
@@ -1690,7 +1738,13 @@ function inviteeRow(p: Participant): HTMLElement {
     h(
       'div',
       { class: 'person-text' },
-      h('span', { class: 'person-name' }, p.name, meeting!.settings.chairId === p.id ? h('span', { class: 'tag' }, 'writes the conclusion') : null),
+      h(
+        'span',
+        { class: 'person-name' },
+        p.name,
+        meeting!.settings.chairId === p.id ? h('span', { class: 'tag' }, 'writes the conclusion') : null,
+        muted ? h('span', { class: 'tag' }, 'muted') : null,
+      ),
       h('span', { class: 'person-sub' }, [p.role, seatText(p)].filter(Boolean).join(' · ')),
     ),
     draft
@@ -1701,9 +1755,17 @@ function inviteeRow(p: Participant): HTMLElement {
           button('', 'trash', () => removeInvitee(p.id), { kind: 'ghost', title: 'Remove this invitee' }),
           h('span', { class: `chev${open ? ' up' : ''}` }, icon('chevron')),
         )
-      : speaking
-        ? h('span', { class: 'tag live' }, 'speaking')
-        : button('Give the floor', 'hand', () => post({ type: 'ask', participantId: p.id }), { small: true, title: `${p.name} speaks next` }),
+      : h(
+          'span',
+          { class: 'row-actions' },
+          button('', muted ? 'muted' : 'sound', () => setMuted(p, !muted), {
+            kind: 'ghost',
+            title: muted ? `Unmute ${p.name}: they speak again from the next round` : `Mute ${p.name}: they sit out the rounds until you unmute them (@mentions still reach them)`,
+          }),
+          speaking
+            ? h('span', { class: 'tag live' }, 'speaking')
+            : button('Give the floor', 'hand', () => post({ type: 'ask', participantId: p.id }), { small: true, title: `${p.name} speaks next` }),
+        ),
   );
   row.append(line);
   if (draft && prov && !prov.available) row.append(h('div', { class: 'warn-line' }, `${prov.label} isn't available: ${prov.error ?? 'not found'}`));
@@ -1852,7 +1914,7 @@ function inviteesPop(): HTMLElement[] {
     'users',
     draft
       ? 'Everyone at the table. Each invitee runs on the model you pick and plays the character you give it. Click one to change it.'
-      : 'Click Give the floor to hear someone next, or write @name in a remark.',
+      : 'Mute someone to skip their turns, give them the floor to hear them next, or write @name in a remark.',
     youRow(),
     ...ais.map(inviteeRow),
     !ais.length ? h('p', { class: 'muted small empty-note' }, 'Nobody is invited yet.') : null,
@@ -2074,6 +2136,91 @@ function providersPop(): HTMLElement[] {
       button('Re-check', 'refresh', () => post({ type: 'refreshProviders' }), { small: true, kind: 'ghost', title: 'Look for the providers again' }),
     ),
   );
+}
+
+// ---------------------------------------------------------------- meetings (history)
+
+function historyPop(): HTMLElement[] {
+  const input = h('input', {
+    type: 'search',
+    value: historyQuery,
+    placeholder: 'Search meetings',
+    'aria-label': 'Search meetings',
+    oninput: (e: Event) => {
+      historyQuery = val(e);
+      renderHistory();
+    },
+    onkeydown: (e: KeyboardEvent) => {
+      // Enter opens the first match.
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const first = historyMatches()[0];
+        if (first) openMeeting(first.id);
+      }
+    },
+  });
+  setTimeout(() => input.focus(), 0);
+  return popShell(
+    'Meetings',
+    'history',
+    '',
+    h(
+      'div',
+      { class: 'history-top' },
+      h('div', { class: 'models-search' }, icon('search'), input),
+      button('New meeting', 'plus', () => {
+        closePop();
+        post({ type: 'newMeeting' });
+      }, { small: true, title: 'Start a new meeting' }),
+    ),
+    h('div', { class: 'history-list' }, ...historyList()),
+  );
+}
+
+function historyMatches(): HistoryItem[] {
+  const words = historyQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  return (historyItems ?? []).filter((m) => words.every((w) => m.title.toLowerCase().includes(w)));
+}
+
+function openMeeting(id: string): void {
+  closePop();
+  if (id !== meeting?.id) post({ type: 'openMeeting', id });
+}
+
+function historyList(): HTMLElement[] {
+  if (!historyItems) return [h('p', { class: 'muted small' }, 'Loading…')];
+  const items = historyMatches();
+  if (!items.length) {
+    return [h('p', { class: 'muted small' }, historyItems.length ? `No meeting matches “${historyQuery.trim()}”.` : 'No meetings yet. Write a dilemma below to start one.')];
+  }
+  return items.map((m) => {
+    const current = m.id === meeting?.id;
+    return h(
+      'div',
+      { class: `history-row${current ? ' current' : ''}` },
+      h(
+        'button',
+        { class: 'history-open', title: current ? `${m.title} (open now)` : `Open “${m.title}”`, onclick: () => openMeeting(m.id) },
+        m.running ? h('span', { class: 'live-dot', title: 'In progress' }) : null,
+        h('span', { class: 'history-title' }, m.title),
+      ),
+      h(
+        'span',
+        { class: 'history-actions' },
+        button('', 'edit', () => post({ type: 'renameMeeting', id: m.id }), { kind: 'ghost', title: 'Rename' }),
+        m.status !== 'draft' ? button('', 'download', () => post({ type: 'exportMeeting', id: m.id }), { kind: 'ghost', title: 'Export the minutes' }) : null,
+        button('', 'trash', () => post({ type: 'deleteMeeting', id: m.id }), { kind: 'ghost', title: 'Delete' }),
+      ),
+    );
+  });
+}
+
+/** Updates the list in the open Meetings window, leaving the search box alone. */
+function renderHistory(): void {
+  if (!els || pop?.kind !== 'history') return;
+  const list = els.pop.querySelector('.history-list');
+  if (list) list.replaceChildren(...historyList());
+  else renderPop();
 }
 
 // ---------------------------------------------------------------- open models
@@ -2881,6 +3028,16 @@ function renderFloor(): void {
         actions(
           button('Conclude meeting', 'flag', () => post({ type: 'conclude' }), { kind: 'primary', small: true }),
           button('One more round', 'play', () => post({ type: 'continue' }), { small: true }),
+        ),
+      );
+    } else if (!s.queue.length && aiList().every((p) => p.muted)) {
+      el = h(
+        'div',
+        { class: 'floor' },
+        text('Everyone is muted.', `Unmute someone to start round ${m.round + 1}, ask someone with @name, or wrap up.`),
+        actions(
+          button('Invitees', 'users', () => openPop('invitees'), { kind: 'primary', small: true }),
+          button('Conclude now', 'flag', () => post({ type: 'conclude' }), { small: true }),
         ),
       );
     } else {

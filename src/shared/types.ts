@@ -87,6 +87,8 @@ export interface Participant {
   model?: string;
   effort?: string;
   color: string;
+  /** Sits out the rounds and closing statements until unmuted; still answers @mentions. */
+  muted?: boolean;
 }
 
 export type ResponseLength = 'brief' | 'standard' | 'detailed';
@@ -330,6 +332,15 @@ export interface CatalogVariant {
   more?: boolean;
 }
 
+/** A meeting in the Meetings window. */
+export interface HistoryItem {
+  id: string;
+  title: string;
+  /** A turn is running in it right now. */
+  running: boolean;
+  status: MeetingStatus;
+}
+
 // ---- Messages between the extension host and the webview ----
 
 export type HostToWebview =
@@ -357,7 +368,11 @@ export type HostToWebview =
   | { type: 'catalog'; source: CatalogSource; query: string; items?: CatalogModel[]; error?: string }
   | { type: 'variants'; source: CatalogSource; id: string; items?: CatalogVariant[]; note?: string; error?: string }
   /** Open the Models window; from: what the back arrow returns to. */
-  | { type: 'openModels'; from?: 'addProvider' };
+  | { type: 'openModels'; from?: 'addProvider' }
+  /** The meetings, newest first, for the Meetings window. */
+  | { type: 'history'; items: HistoryItem[] }
+  /** Open the Meetings window (the clock in the view's title bar). */
+  | { type: 'openHistory' };
 
 /** What can change in a meeting that has started. */
 export interface MeetingPatch {
@@ -376,12 +391,18 @@ export type WebviewToHost =
   | { type: 'configure'; patch: MeetingPatch }
   /** Files or folders dropped on the view (VS Code URIs): files are attached, folders shared. */
   | { type: 'attachUris'; uris: string[] }
+  /** Send the meetings for the Meetings window. */
   | { type: 'history' }
+  | { type: 'openMeeting'; id: string }
+  | { type: 'renameMeeting'; id: string }
+  | { type: 'exportMeeting'; id: string }
+  | { type: 'deleteMeeting'; id: string }
   | { type: 'continue' }
   | { type: 'pause' }
   | { type: 'stop' }
   | { type: 'conclude' }
   | { type: 'ask'; participantId: string }
+  | { type: 'mute'; participantId: string; muted: boolean }
   | { type: 'retry'; messageId: string }
   | { type: 'reopen' }
   | { type: 'exportMinutes' }

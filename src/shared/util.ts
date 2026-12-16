@@ -2,11 +2,31 @@
 import { PERSONA_PRESETS } from './presets';
 import type { Meeting, Participant, ProviderInfo } from './types';
 
+/** The meeting's title, short: its own, else the start of the dilemma. */
 export function displayTitle(m: Pick<Meeting, 'title' | 'agenda'>): string {
-  if (m.title.trim()) return m.title.trim();
-  const first = m.agenda.trim().split(/\r?\n/)[0] ?? '';
-  if (!first) return 'Untitled meeting';
-  return first.length > 60 ? first.slice(0, 59) + '…' : first;
+  const first = m.title.trim() || (m.agenda.trim().split(/\r?\n/).find((l) => l.trim()) ?? '');
+  return shortTitle(first) || 'Untitled meeting';
+}
+
+/**
+ * A title of at most `max` characters, without Markdown. A longer one keeps the
+ * subject before a colon or dash ("Relationship dilemma: …"), else its first
+ * sentence, else as many whole words as fit.
+ */
+export function shortTitle(raw: string, max = 40): string {
+  const s = raw
+    .replace(/^[#>*_\s-]+/, '')
+    .replace(/[*_`]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (s.length <= max) return s;
+  const head = /^(.{8,}?)\s*(?::|\s[—–-]\s)/.exec(s)?.[1]?.trim();
+  if (head && head.length <= max) return head;
+  const sentence = /^(.{8,}?)[.?!](?:\s|$)/.exec(s)?.[0]?.trim();
+  if (sentence && sentence.length <= max) return sentence.replace(/\.$/, '');
+  const cut = s.slice(0, max);
+  const at = cut.lastIndexOf(' ');
+  return (at > max / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:.—–-]+$/, '') + '…';
 }
 
 /** Problems that keep a meeting from starting. */

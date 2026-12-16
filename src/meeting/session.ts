@@ -217,7 +217,7 @@ export class MeetingSession {
     const m = this.meeting;
     if (this.running || m.status !== 'active' || this.disposed) return;
     if (!this.queue.length && this.phase === 'discussion') {
-      this.startRound();
+      if (!this.startRound()) return;
       this.changed();
     }
     void this.pump();
@@ -264,6 +264,18 @@ export class MeetingSession {
     this.queue.unshift({ participantId, kind: 'speech' });
     this.changed();
     void this.pump();
+  }
+
+  /**
+   * Mutes or unmutes an invitee. Muting takes them out of the rest of this round;
+   * unmuting brings them back from the next round. @mentions still reach them.
+   */
+  setMuted(participantId: string, muted: boolean): void {
+    const p = this.meeting.participants.find((x) => x.id === participantId);
+    if (!p || p.kind !== 'ai' || this.disposed || !!p.muted === muted) return;
+    p.muted = muted || undefined;
+    if (muted) this.queue = this.queue.filter((q) => !(q.participantId === p.id && (q.kind === 'speech' || q.kind === 'closing')));
+    this.changed();
   }
 
   /** Run a failed turn again. */
@@ -366,9 +378,10 @@ export class MeetingSession {
           if (this.phase === 'discussion') this.requestAlignment(stageOfRound(this.meeting.round));
           if (heardHuman && this.phase === 'discussion') {
             // The human spoke as the round ended: the room responds.
-            this.startRound();
-            this.changed();
-            continue;
+            if (this.startRound()) {
+              this.changed();
+              continue;
+            }
           }
           if (this.advancePhase()) continue;
           break;
@@ -403,8 +416,11 @@ export class MeetingSession {
           this.awaitingUser = true;
           return false;
         }
-        if (m.round < m.settings.rounds) this.startRound();
-        else this.beginClosing();
+        if (m.round >= m.settings.rounds) this.beginClosing();
+        else if (!this.startRound()) {
+          this.awaitingUser = true;
+          return false;
+        }
         this.changed();
         return true;
       case 'closing':
@@ -428,24 +444,31 @@ export class MeetingSession {
     }
   }
 
-  private startRound(): void {
+  /** Queues everyone not muted for a new round. False when all are muted (the view says so). */
+  private startRound(): boolean {
     const m = this.meeting;
+    const ais = aiParticipants(m);
+    const speaking = ais.filter((p) => !p.muted);
+    if (!speaking.length) return false;
     m.round += 1;
-    let order = aiParticipants(m).map((p) => p.id);
+    let order = speaking.map((p) => p.id);
     if (m.settings.turnOrder === 'shuffle' && order.length > 1) {
       order = shuffle(order);
       const lastSpeaker = [...m.messages].reverse().find((x) => x.kind === 'speech')?.speakerId;
       if (order[0] === lastSpeaker) [order[0], order[1]] = [order[1], order[0]];
     }
     this.queue.push(...order.map((participantId): QueueItem => ({ participantId, kind: 'speech' })));
-    this.system(m.round <= m.settings.rounds ? `Round ${m.round} of ${m.settings.rounds}` : `Round ${m.round} (extra)`);
+    const out = ais.filter((p) => p.muted).map((p) => p.name);
+    const label = m.round <= m.settings.rounds ? `Round ${m.round} of ${m.settings.rounds}` : `Round ${m.round} (extra)`;
+    this.system(out.length ? `${label} · ${listNames(out)} ${out.length === 1 ? 'sits' : 'sit'} out` : label);
+    return true;
   }
 
   private beginClosing(): void {
     this.concludeRequested = false;
     this.pauseRequested = false;
     this.queue = [];
-    const ais = aiParticipants(this.meeting);
+    const ais = aiParticipants(this.meeting).filter((p) => !p.muted);
     if (this.meeting.settings.closingStatements && ais.length) {
       this.phase = 'closing';
       this.system('Closing statements');
@@ -806,4 +829,9 @@ function mentionAliases(name: string): string[] {
     add(side.replace(/\s*\(\d+\)$/, ''));
   }
   return [...out];
+}
+
+/** "Ada", "Ada and Max", "Ada, Max and Nova". */
+function listNames(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }

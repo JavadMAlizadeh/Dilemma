@@ -10,7 +10,7 @@ import { ollamaUrl } from '../src/providers/ollama/client';
 import { friendlyPullError } from '../src/providers/ollama/service';
 import { fitOf, parsePullName, prettyModelName, quantOf } from '../src/shared/models';
 import { withoutDuplicates } from '../src/providers/registry';
-import { initials, seatName } from '../src/shared/util';
+import { displayTitle, initials, seatName, shortTitle } from '../src/shared/util';
 import { meetingToMarkdown } from '../src/meeting/minutes';
 import { argsOf, missingArg, parse, suggestions, type Command } from '../webview/commands';
 import { MeetingSession } from '../src/meeting/session';
@@ -162,6 +162,40 @@ const seq = (calls: Call[]) => calls.filter((c) => c.name !== 'analyst').map((c)
 const kinds = (m: Meeting) => m.messages.map((x) => x.kind);
 
 const tests: [string, () => Promise<void>][] = [
+  [
+    'a muted invitee sits out rounds and closing statements until unmuted, but still answers @mentions',
+    async () => {
+      const { meeting, session, calls } = setup({ rounds: 3, pause: true, delay: 1 });
+      const [ada, max, nova] = meeting.participants.filter((p) => p.kind === 'ai');
+      session.start();
+      await idle(session);
+      session.setMuted(max.id, true);
+      session.continue();
+      let s = await idle(session);
+      assert.deepEqual(seq(calls).slice(3), ['Ada:speech', 'Nova:speech'], 'round 2 without Max');
+      assert.ok(meeting.messages.some((x) => x.kind === 'system' && x.text === 'Round 2 of 3 · Max sits out'));
+      session.setMuted(max.id, false);
+      session.continue();
+      s = await idle(session);
+      assert.deepEqual(seq(calls).slice(5), ['Ada:speech', 'Max:speech', 'Nova:speech'], 'Max is back in round 3');
+      assert.equal(max.muted, undefined);
+      // Muting mid-round takes them out of the rest of it.
+      session.setMuted(nova.id, true);
+      session.say('@Nova what do you think?');
+      s = await idle(session);
+      assert.equal(seq(calls).at(-1), 'Nova:directed', 'a mention still reaches a muted invitee');
+      session.setMuted(ada.id, true);
+      session.setMuted(max.id, true);
+      session.continue();
+      s = await idle(session);
+      assert.ok(s.awaitingUser && meeting.round === 3, 'with everyone muted no round starts');
+      session.setMuted(max.id, false);
+      session.conclude();
+      await idle(session);
+      assert.deepEqual(seq(calls).slice(-2), ['Max:closing', 'Ada:conclusion'], 'only the unmuted close; the chair still concludes');
+      assert.equal(meeting.status, 'concluded');
+    },
+  ],
   [
     'alignment is mapped after each round and after the conclusion, without holding up the meeting',
     async () => {
@@ -569,6 +603,18 @@ const tests: [string, () => Promise<void>][] = [
       assert.throws(() => splitCommand('bad "quote'));
       assert.deepEqual(buildArgs(['run', '{model}'], 'llama3.2', 'hi'), { args: ['run', 'llama3.2'], stdin: 'hi' });
       assert.deepEqual(buildArgs(['--model', '{model}', '-p', '{prompt}'], '', 'hi'), { args: ['-p', 'hi'], stdin: undefined });
+    },
+  ],
+  [
+    'meeting titles are short',
+    async () => {
+      assert.equal(shortTitle('Hypothetical Relationship Dilemma: Personal Independence vs. Shared Life'), 'Hypothetical Relationship Dilemma');
+      assert.equal(shortTitle('Should we rewrite the app? We have 8 weeks and two engineers.'), 'Should we rewrite the app?');
+      assert.equal(shortTitle('## **Rust or TypeScript** for the backend'), 'Rust or TypeScript for the backend');
+      assert.equal(shortTitle('Should our three-person startup write the backend of its MVP in Rust or TypeScript'), 'Should our three-person startup write…');
+      assert.equal(displayTitle({ title: '', agenda: '\n# Hiring plan\nDetails…' }), 'Hiring plan');
+      assert.equal(displayTitle({ title: '', agenda: '' }), 'Untitled meeting');
+      assert.equal(displayTitle({ title: 'Q3 budget', agenda: 'x' }), 'Q3 budget');
     },
   ],
   [

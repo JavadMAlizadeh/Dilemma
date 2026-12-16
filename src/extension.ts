@@ -199,10 +199,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
   }
 
-  /** Brand of a provider, for labels: "Claude", "Copilot". */
-  const brandOf = (id: string | undefined) =>
-    !id ? '' : (PROVIDER_META[id as keyof typeof PROVIDER_META]?.brand ?? knownProviders.find((p) => p.id === id)?.brand ?? id);
-
   /** Meetings worth listing: everything except blank drafts. */
   const pastMeetings = () => store.list().filter((m) => !isBlankDraft(m));
 
@@ -261,60 +257,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (m) await view.show(m.id);
   });
 
-  register('dilemma.history', () => showHistory());
-
-  /** Past meetings, newest first; pick one to open it in the Dilemma view. */
-  async function showHistory(): Promise<void> {
-    type Item = vscode.QuickPickItem & { id: string };
-    const buttons = {
-      rename: { iconPath: new vscode.ThemeIcon('edit'), tooltip: 'Rename' },
-      export: { iconPath: new vscode.ThemeIcon('export'), tooltip: 'Export minutes' },
-      remove: { iconPath: new vscode.ThemeIcon('trash'), tooltip: 'Delete' },
-    };
-    const qp = vscode.window.createQuickPick<Item>();
-    qp.title = 'Meeting history';
-    qp.placeholder = 'Search meetings by title, question or invitee';
-    qp.matchOnDescription = true;
-    qp.matchOnDetail = true;
-    const fill = () => {
-      const items = pastMeetings().map(
-        (m): Item => ({
-          id: m.id,
-          label: `${m.id === view.current ? '$(eye) ' : ''}${displayTitle(m)}`,
-          description: `${statusText(m, sessions.isRunning(m.id))} · ${relativeTime(m.updatedAt)}`,
-          detail: m.participants
-            .filter((p) => p.kind === 'ai')
-            .map((p) => {
-              const brand = brandOf(p.provider);
-              return brand && !p.name.toLowerCase().includes(brand.toLowerCase()) ? `${p.name} (${brand})` : p.name;
-            })
-            .join(', '),
-          buttons: [buttons.rename, buttons.export, buttons.remove],
-        }),
-      );
-      qp.items = items;
-      if (!items.length) qp.placeholder = 'No meetings yet. Press Escape and start one in the Dilemma view.';
-    };
-    fill();
-    const stop = store.onDidChange(fill);
-    qp.onDidAccept(() => {
-      const pick = qp.selectedItems[0];
-      qp.hide();
-      if (pick) void view.show(pick.id);
-    });
-    qp.onDidTriggerItemButton(async (e) => {
-      const id = e.item.id;
-      if (e.button === buttons.rename) await vscode.commands.executeCommand('dilemma.renameMeeting', id);
-      else if (e.button === buttons.export) await vscode.commands.executeCommand('dilemma.exportMinutes', id);
-      else if (e.button === buttons.remove) await vscode.commands.executeCommand('dilemma.deleteMeeting', id);
-      fill();
-    });
-    qp.onDidHide(() => {
-      stop();
-      qp.dispose();
-    });
-    qp.show();
-  }
+  register('dilemma.history', () => view.openHistory());
 
   register('dilemma.renameMeeting', async (arg?: unknown) => {
     const m = await pickMeeting(arg, 'Rename which meeting?');

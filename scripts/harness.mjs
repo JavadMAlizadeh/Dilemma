@@ -293,6 +293,33 @@ const scenarios = {
     after: [{ type: 'openModels', from: 'addProvider' }],
     replies: { modelsOpen: { type: 'models', state: modelsState } },
   },
+  'pop-mute': {
+    init: {
+      type: 'init',
+      meeting: { ...meetingRoom, participants: meetingRoom.participants.map((p) => (p.id === 'p-max' ? { ...p, muted: true } : p)), messages: meetingRoom.messages.map((x) => (x.text === 'Round 2 of 3' ? { ...x, text: 'Round 2 of 3 · Max sits out' } : x)) },
+      providers,
+      presets,
+      state: idleState,
+      hasWorkspace: true,
+    },
+    after: [],
+    click: ['.seat-chip:nth-of-type(2)'],
+  },
+  'pop-history': {
+    init: { type: 'init', meeting: meetingRoom, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openHistory' }],
+    replies: {
+      history: {
+        type: 'history',
+        items: [
+          { id: 'm1', title: 'Rust or TypeScript for the MVP backend?', running: true, status: 'active' },
+          { id: 'm2', title: 'Hypothetical Relationship Dilemma', running: false, status: 'concluded' },
+          { id: 'm3', title: 'Should we rewrite the app?', running: false, status: 'concluded' },
+          { id: 'm4', title: 'Hiring plan for Q3', running: false, status: 'draft' },
+        ],
+      },
+    },
+  },
   'pop-models-library': {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
     after: [{ type: 'openModels' }],

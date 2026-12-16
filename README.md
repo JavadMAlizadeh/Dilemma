@@ -134,7 +134,7 @@ Type `/` for the command menu. It completes command names, then each argument (p
 | `/rounds <n>`, `/length`, `/order`, `/chair` | How the meeting runs; these work during the meeting too |
 | `/floor`, `/closing`, `/automap`, `/workspace` `[on\|off]` | Toggles; without an argument they flip |
 | `/attach`, `/folder`, `/selection` | Add files, a folder, the editor selection |
-| `/ask`, `/continue`, `/pause`, `/stop`, `/conclude`, `/retry`, `/reopen` | Run the meeting |
+| `/ask`, `/mute`, `/unmute`, `/continue`, `/pause`, `/stop`, `/conclude`, `/retry`, `/reopen` | Run the meeting |
 | `/map`, `/align` | Map stages that have no alignment map; jump to the latest one |
 | `/models` | Download open models and run them on this computer |
 | `/new`, `/history`, `/export`, `/duplicate`, `/copy`, `/providers`, `/help` | Everything else |
@@ -145,7 +145,8 @@ Up and Down in an empty composer walk through what you sent.
 
 - Speak at any time. A remark you send while someone is talking is queued above the composer and heard as soon as they finish. Files you attach go with your remark, and every invitee sees them from then on.
 - Write `@name` to put a question to one invitee; they answer next, in place of their regular turn that round. With seat names, `@Opus 5.5` or the full name works, and `@Claude` asks every Claude invitee. Clicking an invitee's chip opens their card, where **Give the floor** lets them speak next.
-- While someone speaks, the line above the composer says who and what they are doing. **Esc** (or the stop button) cuts them off and keeps what they said so far; **Pause** stops after them; **Conclude** moves on to the closing statements and the conclusion.
+- Mute an invitee (the speaker icon on their card, or `/mute`) and they sit out the rounds and closing statements until you unmute them; for example, mute Claude for round 2 and unmute it before round 3. Muting takes effect at once, unmuting from the next round. A muted invitee still answers when you `@mention` them or give them the floor, and the chair still writes the conclusion.
+- While someone speaks, their chip pulses and their message streams in. **Esc** (or the stop button) cuts them off and keeps what they said so far; **Pause** stops after them; **Conclude** moves on to the closing statements and the conclusion.
 - Settings changed during the meeting (rounds, answer length, order, chair, the floor, folders) apply from the next turn.
 - When you have the floor, start the next round, conclude, or ask for one more round once the planned rounds are done.
 - If a model fails to answer, its message offers **Retry**. You can also carry on without that invitee, or go back to the setup if nobody has spoken yet.

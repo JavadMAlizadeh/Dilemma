@@ -7,7 +7,7 @@ import type { ProviderRegistry } from '../providers/registry';
 import type { Logger } from '../providers/types';
 import { parsePullName } from '../shared/models';
 import { PERSONA_PRESETS } from '../shared/presets';
-import type { Attachment, HostToWebview, Meeting, Participant, WebviewToHost } from '../shared/types';
+import type { Attachment, HistoryItem, HostToWebview, Meeting, Participant, WebviewToHost } from '../shared/types';
 import { webviewHtml } from './html';
 import type { OpenModels } from './openModels';
 
@@ -131,6 +131,7 @@ function applyDraft(target: Meeting, src: Meeting): void {
         model: p.kind === 'human' ? undefined : str(p.model),
         effort: p.kind === 'human' ? undefined : str(p.effort),
         color: /^#[0-9a-f]{6}$/i.test(str(p.color)) ? p.color : '#888888',
+        muted: p.kind !== 'human' && p.muted === true ? true : undefined,
       }),
     );
   }
@@ -178,6 +179,34 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
   ) {
     const off = models.onChange((state) => this.post({ type: 'models', state }));
     this.subs.push({ dispose: off });
+    // Keep the Meetings window current: renames, deletions, new meetings.
+    const offStore = store.onDidChange(() => this.postHistory());
+    this.subs.push({ dispose: offStore });
+  }
+
+  /** Opens the Meetings window in the view. */
+  async openHistory(): Promise<void> {
+    await vscode.commands.executeCommand(`${MeetingView.viewId}.focus`);
+    for (let i = 0; i < 40 && !this.ready; i++) await new Promise((r) => setTimeout(r, 100));
+    this.post({ type: 'openHistory' });
+  }
+
+  private historyTimer?: NodeJS.Timeout;
+
+  /** Sends the meeting list (at most a few times a second: drafts save as you type). */
+  private postHistory(): void {
+    if (!this.ready || this.historyTimer) return;
+    this.historyTimer = setTimeout(() => {
+      this.historyTimer = undefined;
+      this.post({ type: 'history', items: this.historyItems() });
+    }, 300);
+  }
+
+  private historyItems(): HistoryItem[] {
+    return this.store
+      .list()
+      .filter((m) => !isBlankDraft(m))
+      .map((m) => ({ id: m.id, title: displayTitle(m), running: this.sessions.isRunning(m.id), status: m.status }));
   }
 
   /** Opens the Models window, where open models are downloaded. */
@@ -376,7 +405,19 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
         session.configure(msg.patch);
         return;
       case 'history':
-        await vscode.commands.executeCommand('dilemma.history');
+        post({ type: 'history', items: this.historyItems() });
+        return;
+      case 'openMeeting':
+        if (str(msg.id) !== id) await this.show(str(msg.id), false);
+        return;
+      case 'renameMeeting':
+        await vscode.commands.executeCommand('dilemma.renameMeeting', str(msg.id));
+        return;
+      case 'exportMeeting':
+        await vscode.commands.executeCommand('dilemma.exportMinutes', str(msg.id));
+        return;
+      case 'deleteMeeting':
+        await vscode.commands.executeCommand('dilemma.deleteMeeting', str(msg.id));
         return;
       case 'attachUris': {
         const uris: vscode.Uri[] = [];
@@ -407,6 +448,9 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
         return;
       case 'ask':
         session.ask(msg.participantId);
+        return;
+      case 'mute':
+        session.setMuted(msg.participantId, msg.muted);
         return;
       case 'retry':
         session.retry(msg.messageId);
