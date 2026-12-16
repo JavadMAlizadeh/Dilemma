@@ -380,8 +380,7 @@ body.drafting .chat-head {
   flex-direction: column;
   gap: 16px;
 }
-.live-slot:not(:empty),
-.floor-slot:not(:empty) {
+.live-slot:not(:empty) {
   margin-top: 16px;
 }
 
@@ -541,23 +540,6 @@ body.drafting .chat-head {
 }
 .notice .msg-actions {
   padding-left: 20px;
-}
-
-.floor {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--outline-soft);
-  border-radius: 10px;
-}
-.floor.warn {
-  border-color: color-mix(in srgb, var(--warn) 60%, transparent);
-}
-.floor-actions {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 
 /* ---------------------------------------------------------------- welcome (a new meeting) */
@@ -1509,6 +1491,14 @@ body.drafting .chat-head {
   color: var(--muted);
   font-size: 0.9em;
   white-space: nowrap;
+}
+.mp-status {
+  flex: none;
+  min-width: 92px;
+  white-space: nowrap;
+}
+.mp-meta {
+  min-width: 56px;
 }
 .mp-time {
   min-width: 70px;

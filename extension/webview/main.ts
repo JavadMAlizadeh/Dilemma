@@ -227,7 +227,6 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       const was = (session?.analyzing ?? []).join(',');
       session = msg.state;
       renderChrome();
-      renderFloor();
       if ((session.analyzing ?? []).join(',') !== was) renderTranscript();
       if (pop?.kind === 'invitees' && !isDraft()) renderPop();
       break;
@@ -1134,7 +1133,6 @@ interface Els {
   transcript: HTMLElement;
   list: HTMLElement;
   liveSlot: HTMLElement;
-  floor: HTMLElement;
   queued: HTMLElement;
   activity: HTMLElement;
   pop: HTMLElement;
@@ -1171,8 +1169,7 @@ function build(): void {
   );
   const list = h('div', { class: 'messages' });
   const liveSlot = h('div', { class: 'live-slot' });
-  const floor = h('div', { class: 'floor-slot' });
-  const transcript = h('main', { class: 'transcript' }, h('div', { class: 'transcript-inner' }, list, liveSlot, floor));
+  const transcript = h('main', { class: 'transcript' }, h('div', { class: 'transcript-inner' }, list, liveSlot));
 
   const ta = h('textarea', { class: 'composer-input', rows: 1, 'aria-label': 'Message' });
   const chips = h('div', { class: 'chips' });
@@ -1189,7 +1186,7 @@ function build(): void {
   const page = h('section', { class: 'meetings-page', 'aria-label': 'Meetings' });
   const root = h('div', { class: 'chat' }, backbar, head, transcript, composer, page);
   app.replaceChildren(root);
-  els = { head, title, status, round, headActions, transcript, list, liveSlot, floor, queued, activity, pop: popEl, menu, box, chips, ta, left, right, root, page, backbar };
+  els = { head, title, status, round, headActions, transcript, list, liveSlot, queued, activity, pop: popEl, menu, box, chips, ta, left, right, root, page, backbar };
   rendered.clear();
   setupComposer(ta, box, root);
   const saved = savedText();
@@ -1206,7 +1203,6 @@ function renderAll(forceScroll = false): void {
   renderChrome();
   renderTranscript(forceScroll);
   renderLive();
-  renderFloor();
   renderChips();
   if (pop) renderPop();
 }
@@ -1437,24 +1433,10 @@ function renderActivity(): void {
     );
     return;
   }
-  // A concluded meeting: Export minutes and Reopen on the left, where nothing else sits once it's over.
-  // A finished round: Start the next round and Conclude now, in the same place, with a short note on the right.
-  const roundDone = roundDoneInBar();
-  const concluded = meeting.status === 'concluded'
-    ? h(
-        'span',
-        { class: 'act-actions start' },
-        link('Export minutes', 'Save the minutes as Markdown', () => post({ type: 'exportMinutes' })),
-        link('Reopen', 'Reopen the meeting for more discussion (or just write below)', () => post({ type: 'reopen' })),
-      )
-    : roundDone
-      ? h(
-          'span',
-          { class: 'act-actions start' },
-          link(`Start round ${meeting.round + 1}`, 'Start the next round', () => post({ type: 'continue' })),
-          link('Conclude now', 'Wrap up: closing statements, then the conclusion', () => post({ type: 'conclude' })),
-        )
-      : null;
+  // When the meeting waits for the user (a round is done, a turn failed, it concluded), its choices
+  // sit on the left of this bar, never as a card in the chat, with a short note on the right.
+  const bar = floorBar();
+  const concluded = bar ? h('span', { class: 'act-actions start' }, ...bar.actions) : null;
   const analyzing = !!s && !!(s.analyzing ?? []).length;
   if (spinTimer && !analyzing) {
     clearInterval(spinTimer);
@@ -1485,25 +1467,59 @@ function renderActivity(): void {
             h('span', { class: 'act-text muted' }, 'Mapping the alignment…'),
           ),
         ]
-      : roundDone
-        ? [h('span', { class: 'act-hint end' }, `round ${meeting.round} done`)]
+      : bar?.hint
+        ? [h('span', { class: 'act-hint end', title: bar.hint }, bar.hint)]
         : []),
   );
 }
 
 /**
- * A round is done and the meeting waits for the user (Floor mode, rounds still planned, someone unmuted).
- * Its choices, Start round N and Conclude now, sit in the bar above the box instead of a card in the chat.
+ * What the user can do while the meeting waits for them: links for the bar above the box, and a short note.
+ * A pause mid-round or mid-wrap-up is not here: the running controls show Continue in Pause's place.
  */
-function roundDoneInBar(): boolean {
+function floorBar(): { actions: HTMLElement[]; hint?: string } | undefined {
   const m = meeting;
   const s = session;
-  if (!m || !s || s.running || !s.awaitingUser || m.status !== 'active' || s.queue.length) return false;
+  if (!m || m.status === 'draft' || s?.running) return undefined;
+  if (m.status === 'concluded') {
+    return {
+      actions: [
+        link('Export minutes', 'Save the minutes as Markdown', () => post({ type: 'exportMinutes' })),
+        link('Reopen', 'Reopen the meeting for more discussion (or just write below)', () => post({ type: 'reopen' })),
+      ],
+    };
+  }
+  if (!s?.awaitingUser || pausedInBar()) return undefined;
+  const conclude = (label: string) => link(label, 'Wrap up: closing statements, then the conclusion', () => post({ type: 'conclude' }));
   const last = [...m.messages].reverse().find((x) => x.kind !== 'system');
-  if (last?.kind === 'error') return false;
-  if (s.phase === 'closing' || s.phase === 'conclusion') return false;
-  if (s.plannedRoundsDone) return false;
-  return !aiList().every((p) => p.muted);
+  if (last?.kind === 'error') {
+    const who = participantById(last.speakerId)?.name ?? 'An invitee';
+    const aiSpoke = m.messages.some((x) => x.kind === 'speech' && participantById(x.speakerId)?.kind === 'ai');
+    return {
+      hint: `${who} couldn't respond`,
+      actions: [
+        link('Retry', `Ask ${who} again`, () => post({ type: 'retry', messageId: last.id })),
+        link('Continue without them', 'Carry on with the next speaker', () => post({ type: 'continue' })),
+        ...(aiSpoke ? [] : [link('Back to setup', 'Go back to the setup to pick another model', () => post({ type: 'editSetup' }))]),
+      ],
+    };
+  }
+  if (s.plannedRoundsDone && !s.queue.length) {
+    return {
+      hint: `all ${m.settings.rounds} planned round${m.settings.rounds === 1 ? '' : 's'} done`,
+      actions: [conclude('Conclude meeting'), link('One more round', 'Hold an extra round', () => post({ type: 'continue' }))],
+    };
+  }
+  if (!s.queue.length && aiList().every((p) => p.muted)) {
+    return {
+      hint: 'everyone is muted',
+      actions: [link('Invitees', 'Unmute someone to start the next round', () => openPop('invitees')), conclude('Conclude now')],
+    };
+  }
+  return {
+    hint: `round ${m.round} done`,
+    actions: [link(`Start round ${m.round + 1}`, 'Start the next round', () => post({ type: 'continue' })), conclude('Conclude now')],
+  };
 }
 
 function link(label: string, title: string, run: () => void, disabled = false): HTMLElement {
@@ -1846,7 +1862,6 @@ function setMuted(p: Participant, muted: boolean): void {
   post({ type: 'mute', participantId: p.id, muted });
   renderToolbar();
   renderPop();
-  renderFloor();
   renderActivity();
 }
 
@@ -2425,11 +2440,25 @@ function meetingsList(): HTMLElement {
         selecting ? h('span', { class: `mp-check${checked ? ' on' : ''}` }, checked ? icon('check') : null) : null,
         h('span', { class: 'mp-icon' }, m.running ? h('span', { class: 'live-dot', title: 'In session' }) : icon('chat')),
         h('span', { class: 'mp-row-title' }, m.title),
-        h('span', { class: 'mp-meta' }, m.statusText),
+        meetingStatus(m),
+        // The round of a meeting in progress; empty otherwise, so the statuses line up in one column.
+        h('span', { class: 'mp-meta' }, m.status === 'active' && !m.running && m.statusText !== 'open' ? m.statusText : ''),
         h('span', { class: 'mp-time' }, relativeTime(m.updatedAt)),
       );
     }),
   );
+}
+
+/** A meeting's state on the Meetings page, as a dot and a word like the header's: concluded or not at a glance. */
+function meetingStatus(m: { running: boolean; status: string }): HTMLElement {
+  const [text, cls] = m.running
+    ? ['Running', 'live']
+    : m.status === 'concluded'
+      ? ['Concluded', 'done']
+      : m.status === 'draft'
+        ? ['Draft', 'idle']
+        : ['In progress', 'idle'];
+  return h('span', { class: `status-chip mp-status ${cls}` }, text);
 }
 
 /** "← Meetings" above a meeting opened from the Meetings page. */
@@ -3268,66 +3297,6 @@ function renderLive(): void {
     ),
   );
   renderActivity();
-  if (stick) scrollToBottom();
-}
-
-function renderFloor(): void {
-  if (!els || !meeting) return;
-  const m = meeting;
-  const s = session;
-  let el: HTMLElement | null = null;
-  const text = (strong: string, rest: string) => h('div', { class: 'floor-text' }, h('strong', null, strong), ` ${rest}`);
-  const actions = (...b: (HTMLElement | null)[]) => h('div', { class: 'floor-actions' }, ...b);
-  if (m.status === 'draft') {
-    el = null;
-  } else if (m.status === 'concluded' && !s?.running) {
-    // Export minutes and Reopen are in the bar above the box; New meeting is in the header.
-    el = null;
-  } else if (pausedInBar()) {
-    // Paused mid-round or mid-wrap-up: Continue is in the bar above the box, not in the chat.
-    el = null;
-  } else if (s?.awaitingUser) {
-    const last = [...m.messages].reverse().find((x) => x.kind !== 'system');
-    const aiSpoke = m.messages.some((x) => x.kind === 'speech' && participantById(x.speakerId)?.kind === 'ai');
-    if (last?.kind === 'error') {
-      const who = participantById(last.speakerId)?.name ?? 'An invitee';
-      el = h(
-        'div',
-        { class: 'floor warn' },
-        text(`${who} couldn't respond.`, aiSpoke ? 'Retry, or carry on without them.' : 'Retry, carry on without them, or go back to the setup to pick another model.'),
-        actions(
-          button('Retry', 'refresh', () => post({ type: 'retry', messageId: last.id }), { kind: 'primary', small: true }),
-          button('Continue without them', 'play', () => post({ type: 'continue' }), { small: true }),
-          aiSpoke ? null : button('Back to setup', 'edit', () => post({ type: 'editSetup' }), { small: true }),
-        ),
-      );
-    } else if (s.plannedRoundsDone && !s.queue.length) {
-      el = h(
-        'div',
-        { class: 'floor' },
-        text('You have the floor.', `All ${m.settings.rounds} planned round${m.settings.rounds === 1 ? ' is' : 's are'} done. Add your final thoughts, ask someone with @name, or wrap up.`),
-        actions(
-          button('Conclude meeting', 'flag', () => post({ type: 'conclude' }), { kind: 'primary', small: true }),
-          button('One more round', 'play', () => post({ type: 'continue' }), { small: true }),
-        ),
-      );
-    } else if (!s.queue.length && aiList().every((p) => p.muted)) {
-      el = h(
-        'div',
-        { class: 'floor' },
-        text('Everyone is muted.', `Unmute someone to start round ${m.round + 1}, ask someone with @name, or wrap up.`),
-        actions(
-          button('Invitees', 'users', () => openPop('invitees'), { kind: 'primary', small: true }),
-          button('Conclude now', 'flag', () => post({ type: 'conclude' }), { small: true }),
-        ),
-      );
-    } else {
-      // A round is done: Start round N and Conclude now are in the bar above the box (roundDoneInBar).
-      el = null;
-    }
-  }
-  const stick = isNearBottom();
-  els.floor.replaceChildren(...(el ? [el] : []));
   if (stick) scrollToBottom();
 }
 
