@@ -112,7 +112,7 @@ function hero() {
   const h = 420;
   let body = '';
   // badge
-  const badge = 'VS Code extension · No API keys';
+  const badge = 'VS Code extension · Uses the AI tools you have';
   const bw = Math.round(badge.length * 7.3 + 46);
   body += `<rect x="72" y="62" width="${bw}" height="32" rx="16" fill="${C.node}" stroke="${C.ink}" stroke-opacity="0.12"/>
 <circle class="breathe" cx="92" cy="78" r="4.5" fill="${C.teal}"/>
@@ -276,7 +276,7 @@ function meetingFlow() {
   // guarantees
   const bx = cols[3];
   const by = rows[2];
-  const items = ['Invitees read, never write', 'Your own sign-ins, no API keys', 'Every turn rereads the record', 'Writing again reopens it', 'Minutes export to Markdown'];
+  const items = ['Invitees read, never write', 'Runs on the tools you already use', 'Every turn rereads the record', 'Writing again reopens it', 'Minutes export to Markdown'];
   body += `<rect x="${bx}" y="${by}" width="${cw}" height="${32 + items.length * 24 + 14}" rx="12" fill="${C.node}" fill-opacity="0.6" stroke="${C.ink}" stroke-opacity="0.12"/>
 <text class="m" x="${bx + 18}" y="${by + 26}" font-size="11" letter-spacing="1.6" fill="${C.teal}">IN EVERY MEETING</text>`;
   items.forEach((t, i) => {
@@ -567,7 +567,7 @@ function architecture() {
   body += `<rect x="864" y="510" width="372" height="74" rx="12" fill="${C.green}" fill-opacity="0.07" stroke="${C.green}" stroke-opacity="0.4"/>
 <text class="m" x="884" y="534" font-size="11" letter-spacing="1.4" fill="${C.green}">YOUR ACCOUNTS</text>
 <text class="t" x="884" y="556" font-size="12.5" fill="${C.soft}">Claude · ChatGPT · Google · GitHub</text>
-<text class="t" x="884" y="574" font-size="12" fill="${C.muted}">your existing sign-in · no API keys</text>
+<text class="t" x="884" y="574" font-size="12" fill="${C.muted}">the tools you already have installed</text>
 <path d="M1050,500 L1050,506" stroke="${C.green}" stroke-width="1.5" class="flow" marker-end="url(#m-done)"/>`;
 
   return figure({

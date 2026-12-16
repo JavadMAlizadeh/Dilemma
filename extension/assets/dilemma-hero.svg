@@ -26,9 +26,9 @@
 </defs>
 <rect width="1280" height="420" rx="24" fill="#F5F4ED"/>
 <rect x="0.5" y="0.5" width="1279" height="419" rx="23.5" fill="none" stroke="#141413" stroke-opacity="0.08"/>
-<rect x="72" y="62" width="272" height="32" rx="16" fill="#FFFFFF" stroke="#141413" stroke-opacity="0.12"/>
+<rect x="72" y="62" width="382" height="32" rx="16" fill="#FFFFFF" stroke="#141413" stroke-opacity="0.12"/>
 <circle class="breathe" cx="92" cy="78" r="4.5" fill="#0E8A7A"/>
-<text class="t" x="104" y="83" font-size="12.5" font-weight="600" fill="#3D3C38">VS Code extension · No API keys</text><rect x="72" y="114" width="96" height="96" rx="24" fill="#0A0A0A"/>
+<text class="t" x="104" y="83" font-size="12.5" font-weight="600" fill="#3D3C38">VS Code extension · Uses the AI tools you have</text><rect x="72" y="114" width="96" height="96" rx="24" fill="#0A0A0A"/>
 <svg x="97" y="139" width="45.9" height="45.9" viewBox="239.5 239.5 440 440">
   <circle cx="448.5" cy="470.5" r="130" fill="#FFFFFF"/>
   <g fill="none" stroke="#FFFFFF" stroke-width="15.5">

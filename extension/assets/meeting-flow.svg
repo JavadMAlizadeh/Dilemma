@@ -128,7 +128,7 @@
 </g><rect x="944" y="492" width="250" height="166" rx="12" fill="#FFFFFF" fill-opacity="0.6" stroke="#141413" stroke-opacity="0.12"/>
 <text class="m" x="962" y="518" font-size="11" letter-spacing="1.6" fill="#0E8A7A">IN EVERY MEETING</text><path d="M962,540 l4,4 l8,-9" stroke="#2F8F55" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text class="t" x="984" y="544" font-size="12.5" fill="#3D3C38">Invitees read, never write</text><path d="M962,564 l4,4 l8,-9" stroke="#2F8F55" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text class="t" x="984" y="568" font-size="12.5" fill="#3D3C38">Your own sign-ins, no API keys</text><path d="M962,588 l4,4 l8,-9" stroke="#2F8F55" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text class="t" x="984" y="568" font-size="12.5" fill="#3D3C38">Runs on the tools you already use</text><path d="M962,588 l4,4 l8,-9" stroke="#2F8F55" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text class="t" x="984" y="592" font-size="12.5" fill="#3D3C38">Every turn rereads the record</text><path d="M962,612 l4,4 l8,-9" stroke="#2F8F55" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text class="t" x="984" y="616" font-size="12.5" fill="#3D3C38">Writing again reopens it</text><path d="M962,636 l4,4 l8,-9" stroke="#2F8F55" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text class="t" x="984" y="640" font-size="12.5" fill="#3D3C38">Minutes export to Markdown</text>

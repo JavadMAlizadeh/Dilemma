@@ -19,3 +19,9 @@ Each version lives in its own folder, with its own build and documentation.
 ## Privacy
 
 Dilemma has no server, no account and no telemetry. It saves meetings only on your computer, never stores your passwords, tokens or account details, and sends a meeting only to the providers you seat in it. The details are in [Privacy](extension/README.md#privacy).
+
+## License
+
+Dilemma is an independent project, not affiliated with, endorsed by or sponsored by Anthropic, OpenAI, Google, GitHub, Microsoft, xAI or Ollama; their product names are their trademarks. Each provider's own terms of use apply when Dilemma runs its tool on your account.
+
+Free for non-commercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use needs a separate license from the author: please open an [issue](https://github.com/JavadMAlizadeh/Dilemma/issues) to ask.

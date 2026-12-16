@@ -7,10 +7,8 @@
 <p>
   <img alt="VS Code 1.95+" src="https://img.shields.io/badge/VS%20Code-1.95%2B-0d1838?style=flat-square&logo=visualstudiocode&logoColor=white" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-0d1838?style=flat-square&logo=typescript&logoColor=white" />
-  <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-0d1838?style=flat-square&logo=anthropic&logoColor=white" />
-  <img alt="Codex" src="https://img.shields.io/badge/Codex-0d1838?style=flat-square&logo=openai&logoColor=white" />
-  <img alt="Antigravity" src="https://img.shields.io/badge/Antigravity-0d1838?style=flat-square&logo=googlegemini&logoColor=white" />
-  <img alt="No API keys" src="https://img.shields.io/badge/API%20keys-none-14b8a6?style=flat-square&labelColor=0d1838" />
+  <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-14b8a6?style=flat-square&labelColor=0d1838" />
+  <img alt="License: PolyForm Noncommercial 1.0.0" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-14b8a6?style=flat-square&labelColor=0d1838" />
 </p>
 
 <p>
@@ -29,7 +27,7 @@
 
 Dilemma is a VS Code extension for holding meetings with AI models. You put a question on the table, invite models from Claude Code, Codex and Antigravity (and GitHub Copilot, open models running on your own computer, or any command-line tool you add), and give each one a character. They argue it out critically, round by round, and you take part as one of the invitees. The meeting ends with a written conclusion: the decision, why, where people disagreed, risks, next steps and everyone's final position. Alignment cards in the chat chart how far the members' thinking overlaps in each round and at the end.
 
-Each invitee runs on the CLI of a coding agent you already use and are signed in to, or on an open model (Qwen, Llama, Gemma, Mistral, DeepSeek and thousands more) that Dilemma downloads and runs on your computer through Ollama. Dilemma needs no API keys of its own.
+Each invitee runs on the CLI of a coding agent you already use and are signed in to, or on an open model (Qwen, Llama, Gemma, Mistral, DeepSeek and thousands more) that Dilemma downloads and runs on your computer through Ollama. Dilemma doesn't ask you for API keys: it uses the Claude Code, Codex, Antigravity and other tools you already have installed, on the accounts you already use with them.
 
 **Your meetings stay yours.** Dilemma has no server, no account and no telemetry. It saves meetings only on your computer, never stores your passwords, tokens or account details, and sends a meeting only to the providers you seat in it. See [Privacy](#privacy).
 
@@ -323,3 +321,9 @@ npm run package      # build dist-vsix/dilemma-<version>.vsix
 | `src/shared/` | Types, character presets and helpers shared with the webview |
 | `webview/` | The chat (`main.ts`), slash commands (`commands.ts`), DOM helpers (`dom.ts`) and the alignment cards and charts (`alignment.ts`) |
 | `scripts/` | Engine tests, the smoke test, the UI preview, the README figures (`figures.mjs`) and the Marketplace README (`readme-vsix.mjs`) |
+
+## License
+
+Dilemma is an independent project. It isn't affiliated with, endorsed by or sponsored by Anthropic, OpenAI, Google, GitHub, Microsoft, xAI or Ollama. Claude, Claude Code, Codex, ChatGPT, Antigravity, Gemini, GitHub Copilot, Grok, VS Code and Ollama are trademarks of their owners, named here only to say which tools Dilemma works with. Dilemma runs each provider's own tool on your own account, so that provider's terms of use apply to everything it does in a meeting. If you'd rather run Claude under Anthropic's API terms, set `ANTHROPIC_API_KEY` and turn off `dilemma.claude.useLogin` (see [Claude Code and `ANTHROPIC_API_KEY`](#claude-code-and-anthropic_api_key)).
+
+Dilemma is free for personal, research, educational and other non-commercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). Using it for a business or any other commercial purpose needs a separate commercial license from the author: please open an issue on [GitHub](https://github.com/JavadMAlizadeh/Dilemma/issues) to ask.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dilemma is licensed under the PolyForm Noncommercial License 1.0.0: free for personal, research, educational and other non-commercial use. Commercial use needs a separate license.
 - Open models: download Qwen, Llama, Gemma, Mistral, DeepSeek and thousands of other open-weight models and hold meetings with them on your computer, through Ollama. The **Models** window (`/models`, **Open models** in the Providers window, or **Dilemma: Open Models…**) searches Ollama's library and every GGUF repository on Hugging Face, says which downloads fit in this computer's memory, shows download progress, and deletes models. It installs Ollama if it's missing and starts its server when a meeting needs it.
 - Open models that can use tools read the meeting's folders with the same read-only tools as VS Code models; thinking models take an effort of `none` or `high`; each turn's context window grows with the meeting. Alignment maps from open models are held to the exact JSON shape, so small models can't break them.
 - Ollama's cloud models, such as DeepSeek V4, Kimi and GLM: the **Cloud** tab of the Models window lists the ones ollama.com offers right now, signs this computer's Ollama in to ollama.com (`ollama signin`, no API key), and adds a model with nothing to download. Their turns run on Ollama's servers, and Ollama bills the tokens to your ollama.com account.

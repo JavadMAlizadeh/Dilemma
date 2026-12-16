@@ -74,6 +74,6 @@
 </g><rect x="864" y="510" width="372" height="74" rx="12" fill="#2F8F55" fill-opacity="0.07" stroke="#2F8F55" stroke-opacity="0.4"/>
 <text class="m" x="884" y="534" font-size="11" letter-spacing="1.4" fill="#2F8F55">YOUR ACCOUNTS</text>
 <text class="t" x="884" y="556" font-size="12.5" fill="#3D3C38">Claude · ChatGPT · Google · GitHub</text>
-<text class="t" x="884" y="574" font-size="12" fill="#6F6D66">your existing sign-in · no API keys</text>
+<text class="t" x="884" y="574" font-size="12" fill="#6F6D66">the tools you already have installed</text>
 <path d="M1050,500 L1050,506" stroke="#2F8F55" stroke-width="1.5" class="flow" marker-end="url(#m-done)"/>
 </svg>

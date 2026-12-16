@@ -4,7 +4,7 @@
   "description": "Round-table meetings with Claude Code, Codex, Antigravity and open models. Give each invitee a character, argue your dilemma out critically, and leave with a conclusion.",
   "version": "0.3.0",
   "publisher": "dilemma",
-  "license": "UNLICENSED",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "private": true,
   "repository": {
     "type": "git",
@@ -400,7 +400,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc -p . && tsc -p webview",
     "vscode:prepublish": "node esbuild.mjs --production",
-    "package": "npm run typecheck && node scripts/readme-vsix.mjs && vsce package --no-dependencies --skip-license --readme-path out/README.md --baseContentUrl https://github.com/JavadMAlizadeh/Dilemma/blob/main/extension --baseImagesUrl https://github.com/JavadMAlizadeh/Dilemma/raw/main/extension --out dist-vsix/",
+    "package": "npm run typecheck && node scripts/readme-vsix.mjs && vsce package --no-dependencies --readme-path out/README.md --baseContentUrl https://github.com/JavadMAlizadeh/Dilemma/blob/main/extension --baseImagesUrl https://github.com/JavadMAlizadeh/Dilemma/raw/main/extension --out dist-vsix/",
     "test": "node esbuild.mjs && node out/engine-test.js",
     "smoke": "node esbuild.mjs && node out/smoke.js",
     "preview": "node esbuild.mjs && node scripts/harness.mjs"
