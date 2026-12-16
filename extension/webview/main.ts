@@ -1421,8 +1421,6 @@ function renderActivity(): void {
     els.activity.classList.remove('hidden');
     if (spinTimer) clearInterval(spinTimer);
     spinTimer = 0;
-    const link = (label: string, title: string, run: () => void, disabled = false) =>
-      h('button', { class: 'linkish', title, disabled, onclick: run }, label);
     els.activity.replaceChildren(
       h('span', { class: 'act-hint' }, paused ? 'paused' : s.pauseRequested ? 'pausing after this speaker' : ''),
       h(
@@ -1439,16 +1437,27 @@ function renderActivity(): void {
     );
     return;
   }
-  if (!s || !(s.analyzing ?? []).length) {
+  // A concluded meeting: Export minutes and Reopen on the left, where nothing else sits once it's over.
+  const concluded = meeting.status === 'concluded'
+    ? h(
+        'span',
+        { class: 'act-actions start' },
+        link('Export minutes', 'Save the minutes as Markdown', () => post({ type: 'exportMinutes' })),
+        link('Reopen', 'Reopen the meeting for more discussion (or just write below)', () => post({ type: 'reopen' })),
+      )
+    : null;
+  const analyzing = !!s && !!(s.analyzing ?? []).length;
+  if (spinTimer && !analyzing) {
+    clearInterval(spinTimer);
+    spinTimer = 0;
+  }
+  if (!concluded && !analyzing) {
     els.activity.replaceChildren();
     els.activity.classList.add('hidden');
-    if (spinTimer) clearInterval(spinTimer);
-    spinTimer = 0;
     return;
   }
   els.activity.classList.remove('hidden');
-  const spin = h('span', { class: 'spin', style: { '--c': 'var(--fg)' } }, SPIN[0]);
-  if (!spinTimer) {
+  if (analyzing && !spinTimer) {
     let i = 0;
     spinTimer = window.setInterval(() => {
       i = (i + 1) % SPIN.length;
@@ -1456,7 +1465,23 @@ function renderActivity(): void {
       if (el) el.textContent = SPIN[i];
     }, 120);
   }
-  els.activity.replaceChildren(spin, h('span', { class: 'act-text muted' }, 'Mapping the alignment…'));
+  els.activity.replaceChildren(
+    ...(concluded ? [concluded] : []),
+    ...(analyzing
+      ? [
+          h(
+            'span',
+            { class: `act-status${concluded ? ' end' : ''}` },
+            h('span', { class: 'spin', style: { '--c': 'var(--fg)' } }, SPIN[0]),
+            h('span', { class: 'act-text muted' }, 'Mapping the alignment…'),
+          ),
+        ]
+      : []),
+  );
+}
+
+function link(label: string, title: string, run: () => void, disabled = false): HTMLElement {
+  return h('button', { class: 'linkish', title, disabled, onclick: run }, label);
 }
 
 function renderQueued(): void {
@@ -3229,16 +3254,8 @@ function renderFloor(): void {
   if (m.status === 'draft') {
     el = null;
   } else if (m.status === 'concluded' && !s?.running) {
-    el = h(
-      'div',
-      { class: 'floor done' },
-      text('The meeting has concluded.', 'Write below to reopen the discussion, or export the minutes.'),
-      actions(
-        button('New meeting', 'plus', () => post({ type: 'newMeeting' }), { kind: 'primary', small: true }),
-        button('Export minutes', 'download', () => post({ type: 'exportMinutes' }), { small: true }),
-        button('Reopen', 'refresh', () => post({ type: 'reopen' }), { small: true }),
-      ),
-    );
+    // Export minutes and Reopen are in the bar above the box; New meeting is in the header.
+    el = null;
   } else if (pausedInBar()) {
     // Paused mid-round or mid-wrap-up: Continue is in the bar above the box, not in the chat.
     el = null;

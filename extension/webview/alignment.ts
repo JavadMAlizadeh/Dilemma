@@ -279,7 +279,7 @@ function positionsCard(snaps: AlignmentSnapshot[], order: Map<string, { index: n
     h(
       'div',
       { class: 'table-scroll' },
-      h('table', { class: 'positions', style: { 'min-width': `${130 + snaps.length * 120}px` } }, h('thead', null, headRow), h('tbody', null, ...rows)),
+      h('table', { class: 'positions', style: { 'min-width': `${172 + snaps.length * 120}px` } }, h('thead', null, headRow), h('tbody', null, ...rows)),
     ),
   );
 }

@@ -928,6 +928,18 @@ body.drafting .chat-head {
   margin-left: auto;
   flex: none;
 }
+.act-actions.start {
+  margin-left: 0;
+}
+.act-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.act-status.end {
+  margin-left: auto;
+}
 .queued-item {
   display: flex;
   align-items: center;
@@ -2302,8 +2314,10 @@ table.positions th {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+/* As wide as the names in the agreement meters, with the same clear gap before the boxes. */
 table.positions th.who {
-  width: 130px;
+  width: 160px;
+  padding-right: 12px;
 }
 .th-note {
   text-transform: none;
@@ -2346,21 +2360,22 @@ td.pos {
   position: relative;
   padding: 6px 8px;
   border-radius: 6px;
-  /* The position's color as an outline, no fill. */
+  /* The position's color as an outline, filled with the card's color: the box is opaque,
+     so nothing that runs into it (a long name) shows through. */
   border: 1.5px solid var(--g);
-  background: transparent;
+  background: var(--card);
   vertical-align: top;
   outline: none;
 }
 td.pos:hover {
-  background: var(--hover);
+  background: linear-gradient(var(--hover), var(--hover)), var(--card);
 }
 td.pos:focus-visible {
   box-shadow: 0 0 0 2px var(--focus);
 }
 td.pos.none {
   border: 1px dashed var(--border);
-  background: transparent;
+  background: var(--card);
   color: var(--muted);
   font-size: 0.88em;
 }
