@@ -147,6 +147,14 @@ const transcript = [
 
 const meetingRoom = { ...base, status: 'active', round: 2, messages: [...transcript, msg('system', 'system', 'Round 2 of 3'), msg('p-ada', 'speech', "Nova's \"isolate the hot path\" is the first concrete proposal. But nobody has named the hot path. Until someone does, it's a hypothetical service with a real cost.")] };
 
+const now = Date.now();
+const historyItems = [
+  { id: 'm1', title: 'Rust or TypeScript for the MVP backend?', running: true, status: 'active', statusText: 'in session', updatedAt: now - 60e3 * 2 },
+  { id: 'm2', title: 'Hypothetical Relationship Dilemma', running: false, status: 'concluded', statusText: 'concluded', updatedAt: now - 3600e3 * 5 },
+  { id: 'm3', title: 'Should we rewrite the app?', running: false, status: 'active', statusText: 'round 2', updatedAt: now - 86400e3 * 2 },
+  { id: 'm4', title: 'Hiring plan for Q3', running: false, status: 'draft', statusText: 'draft', updatedAt: now - 86400e3 * 9 },
+];
+
 const conclusionText = `## Decision
 Ship the MVP backend in **TypeScript**, and keep one well-defined module ready to move to Rust if a measured bottleneck appears. Nova dissents.
 
@@ -311,19 +319,21 @@ const scenarios = {
     click: ['.seat-chip:nth-of-type(2)'],
   },
   'pop-history': {
+    init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openHistory' }],
+    replies: { history: { type: 'history', items: historyItems } },
+  },
+  'pop-history-select': {
     init: { type: 'init', meeting: meetingRoom, providers, presets, state: idleState, hasWorkspace: true },
     after: [{ type: 'openHistory' }],
-    replies: {
-      history: {
-        type: 'history',
-        items: [
-          { id: 'm1', title: 'Rust or TypeScript for the MVP backend?', running: true, status: 'active' },
-          { id: 'm2', title: 'Hypothetical Relationship Dilemma', running: false, status: 'concluded' },
-          { id: 'm3', title: 'Should we rewrite the app?', running: false, status: 'concluded' },
-          { id: 'm4', title: 'Hiring plan for Q3', running: false, status: 'draft' },
-        ],
-      },
-    },
+    replies: { history: { type: 'history', items: historyItems } },
+    click: ['.mp-actions .mp-btn.ghost', '.mp-row:nth-child(2)', '.mp-row:nth-child(3)'],
+  },
+  'pop-history-back': {
+    init: { type: 'init', meeting: meetingRoom, providers, presets, state: idleState, hasWorkspace: true },
+    after: [{ type: 'openHistory' }],
+    replies: { history: { type: 'history', items: historyItems } },
+    click: ['.mp-row:nth-child(1)'],
   },
   'pop-models-library': {
     init: { type: 'init', meeting: { ...base, agenda: '', participants: setupParticipants }, providers, presets, state: idleState, hasWorkspace: true },

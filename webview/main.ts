@@ -26,7 +26,7 @@ import type {
   TurnKind,
   WebviewToHost,
 } from '../src/shared/types';
-import { displayTitle, initials, isAutoName, modelName, seatName, uniqueName, validateMeeting } from '../src/shared/util';
+import { displayTitle, initials, isAutoName, modelName, relativeTime, seatName, uniqueName, validateMeeting } from '../src/shared/util';
 import { stageCard, unmappedStages, type AlignContext, type AlignDeps } from './alignment';
 import { argsOf, missingArg, parse, suggestions, usage, type Command, type MenuItem, type Opt } from './commands';
 import { avatar, button, h, icon, lineCount, logo, md, truncate, type IconName } from './dom';
@@ -72,7 +72,7 @@ let notices: Notice[] = [];
 /** Files to send with your next remark, in a meeting that has started. */
 let outgoing: Attachment[] = [];
 
-type PopKind = 'files' | 'invitees' | 'settings' | 'providers' | 'models' | 'history';
+type PopKind = 'files' | 'invitees' | 'settings' | 'providers' | 'models';
 let pop: { kind: PopKind; focus?: string } | undefined;
 /** The invitee whose details are open in the Invitees window. */
 let expanded: string | undefined;
@@ -100,6 +100,12 @@ const OLLAMA_ID = 'ollama';
 /** The meetings for the Meetings window, newest first, and what its search box holds. */
 let historyItems: HistoryItem[] | undefined;
 let historyQuery = '';
+/** The Meetings page fills the view in place of the chat. */
+let meetingsPage = false;
+/** Meetings ticked in the page's select mode; undefined outside it. */
+let selecting: Set<string> | undefined;
+/** The meeting last opened from the Meetings page, which gets a way back to it. */
+let openedFromPage: string | undefined;
 /** Where the Models window was opened from, for its back arrow. */
 let modelsFrom: 'addProvider' | 'providers' | undefined;
 
@@ -185,6 +191,7 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       session = msg.state;
       hasWorkspace = msg.hasWorkspace;
       live = msg.live ? { ...msg.live } : undefined;
+      if (switched && msg.meeting.id !== openedFromPage) openedFromPage = undefined;
       if (switched || !els) {
         notices = [];
         outgoing = [];
@@ -282,10 +289,11 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       break;
     case 'history':
       historyItems = msg.items;
-      renderHistory();
+      if (selecting) for (const id of [...selecting]) if (!msg.items.some((m) => m.id === id)) selecting.delete(id);
+      renderMeetings(false);
       break;
     case 'openHistory':
-      openPop('history');
+      openMeetingsPage();
       break;
   }
 });
@@ -1045,7 +1053,7 @@ const COMMANDS: Command[] = [
   },
   // ---- session
   { name: 'new', group: 'Session', desc: 'Start a new meeting', run: () => void post({ type: 'newMeeting' }) },
-  { name: 'history', group: 'Session', desc: 'Open a past meeting', run: () => openPop('history') },
+  { name: 'history', group: 'Session', desc: 'All meetings, to open a past one', run: () => openMeetingsPage() },
   { name: 'export', aliases: ['minutes'], group: 'Session', desc: 'Save the minutes as Markdown', available: started, run: () => void post({ type: 'exportMinutes' }) },
   { name: 'duplicate', group: 'Session', desc: 'New meeting with the same setup', run: () => void post({ type: 'duplicate' }) },
   {
@@ -1131,6 +1139,9 @@ interface Els {
   ta: HTMLTextAreaElement;
   left: HTMLElement;
   right: HTMLElement;
+  root: HTMLElement;
+  page: HTMLElement;
+  backbar: HTMLElement;
 }
 let els: Els | undefined;
 
@@ -1169,9 +1180,11 @@ function build(): void {
   const menu = h('div', { class: 'menu hidden', role: 'listbox' });
   const composer = h('footer', { class: 'composer' }, h('div', { class: 'composer-inner' }, popEl, menu, queued, activity, box));
 
-  const root = h('div', { class: 'chat' }, head, transcript, composer);
+  const backbar = h('div', { class: 'backbar hidden' });
+  const page = h('section', { class: 'meetings-page', 'aria-label': 'Meetings' });
+  const root = h('div', { class: 'chat' }, backbar, head, transcript, composer, page);
   app.replaceChildren(root);
-  els = { head, title, status, round, headActions, transcript, list, liveSlot, floor, queued, activity, pop: popEl, menu, box, chips, ta, left, right };
+  els = { head, title, status, round, headActions, transcript, list, liveSlot, floor, queued, activity, pop: popEl, menu, box, chips, ta, left, right, root, page, backbar };
   rendered.clear();
   setupComposer(ta, box, root);
   const saved = savedText();
@@ -1179,6 +1192,7 @@ function build(): void {
   autoGrow(ta);
   renderAll(true);
   scrollToBottom();
+  renderMeetings(true);
 }
 
 function renderAll(forceScroll = false): void {
@@ -1474,10 +1488,6 @@ function renderChips(): void {
 
 function openPop(kind: PopKind, focus?: string): void {
   pop = { kind, focus };
-  if (kind === 'history') {
-    historyQuery = '';
-    post({ type: 'history' });
-  }
   if (kind === 'models') {
     post({ type: 'modelsOpen' });
     if (modelTab !== 'installed') searchCatalog(modelTab, false);
@@ -1543,9 +1553,6 @@ function renderPop(): void {
       break;
     case 'models':
       content = modelsPop();
-      break;
-    case 'history':
-      content = historyPop();
       break;
   }
   els.pop.replaceChildren(...content);
@@ -2157,43 +2164,24 @@ function providersPop(): HTMLElement[] {
   );
 }
 
-// ---------------------------------------------------------------- meetings (history)
+// ---------------------------------------------------------------- the Meetings page (history)
 
-function historyPop(): HTMLElement[] {
-  const input = h('input', {
-    type: 'search',
-    value: historyQuery,
-    placeholder: 'Search meetings',
-    'aria-label': 'Search meetings',
-    oninput: (e: Event) => {
-      historyQuery = val(e);
-      renderHistory();
-    },
-    onkeydown: (e: KeyboardEvent) => {
-      // Enter opens the first match.
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        const first = historyMatches()[0];
-        if (first) openMeeting(first.id);
-      }
-    },
-  });
-  setTimeout(() => input.focus(), 0);
-  return popShell(
-    'Meetings',
-    'history',
-    '',
-    h(
-      'div',
-      { class: 'history-top' },
-      h('div', { class: 'models-search' }, icon('search'), input),
-      button('New meeting', 'plus', () => {
-        closePop();
-        post({ type: 'newMeeting' });
-      }, { small: true, title: 'Start a new meeting' }),
-    ),
-    h('div', { class: 'history-list' }, ...historyList()),
-  );
+function openMeetingsPage(): void {
+  if (!els) return;
+  meetingsPage = true;
+  historyQuery = '';
+  selecting = undefined;
+  if (pop) closePop();
+  closeMenu();
+  post({ type: 'history' });
+  renderMeetings(true);
+}
+
+function closeMeetingsPage(): void {
+  meetingsPage = false;
+  selecting = undefined;
+  renderMeetings(true);
+  els?.ta.focus();
 }
 
 function historyMatches(): HistoryItem[] {
@@ -2202,44 +2190,144 @@ function historyMatches(): HistoryItem[] {
 }
 
 function openMeeting(id: string): void {
-  closePop();
+  openedFromPage = id;
+  meetingsPage = false;
+  selecting = undefined;
   if (id !== meeting?.id) post({ type: 'openMeeting', id });
+  else renderMeetings(true);
 }
 
-function historyList(): HTMLElement[] {
-  if (!historyItems) return [h('p', { class: 'muted small' }, 'Loading…')];
-  const items = historyMatches();
-  if (!items.length) {
-    return [h('p', { class: 'muted small' }, historyItems.length ? `No meeting matches “${historyQuery.trim()}”.` : 'No meetings yet. Write a dilemma below to start one.')];
+/** Shows the page or the chat. `full` rebuilds the page; otherwise only its header and list change, so the search box keeps focus. */
+function renderMeetings(full: boolean): void {
+  if (!els) return;
+  els.root.classList.toggle('page-open', meetingsPage);
+  renderBackbar();
+  if (!meetingsPage) {
+    els.page.replaceChildren();
+    return;
   }
-  return items.map((m) => {
-    const current = m.id === meeting?.id;
+  const head = els.page.querySelector('.mp-head');
+  const list = els.page.querySelector('.mp-list');
+  if (!full && head && list) {
+    head.replaceWith(meetingsHead());
+    list.replaceWith(meetingsList());
+    return;
+  }
+  const input = h('input', {
+    type: 'search',
+    value: historyQuery,
+    placeholder: 'Search meetings…',
+    'aria-label': 'Search meetings',
+    oninput: (e: Event) => {
+      historyQuery = val(e);
+      renderMeetings(false);
+    },
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && !selecting) {
+        // Enter opens the first match.
+        e.preventDefault();
+        const first = historyMatches()[0];
+        if (first) openMeeting(first.id);
+      }
+    },
+  });
+  els.page.replaceChildren(h('div', { class: 'mp-inner' }, meetingsHead(), h('label', { class: 'mp-search' }, icon('search'), input), meetingsList()));
+  setTimeout(() => input.focus(), 0);
+}
+
+function meetingsHead(): HTMLElement {
+  const back = h(
+    'button',
+    { class: 'mp-back', title: 'Back to the meeting (Esc)', 'aria-label': 'Back to the meeting', onclick: () => closeMeetingsPage() },
+    icon('back'),
+  );
+  if (!selecting) {
     return h(
       'div',
-      { class: `history-row${current ? ' current' : ''}` },
+      { class: 'mp-head' },
+      back,
+      h('h1', { class: 'mp-title' }, 'Meetings'),
       h(
-        'button',
-        { class: 'history-open', title: current ? `${m.title} (open now)` : `Open “${m.title}”`, onclick: () => openMeeting(m.id) },
-        m.running ? h('span', { class: 'live-dot', title: 'In progress' }) : null,
-        h('span', { class: 'history-title' }, m.title),
-      ),
-      h(
-        'span',
-        { class: 'history-actions' },
-        button('', 'edit', () => post({ type: 'renameMeeting', id: m.id }), { kind: 'ghost', title: 'Rename' }),
-        m.status !== 'draft' ? button('', 'download', () => post({ type: 'exportMeeting', id: m.id }), { kind: 'ghost', title: 'Export the minutes' }) : null,
-        button('', 'trash', () => post({ type: 'deleteMeeting', id: m.id }), { kind: 'ghost', title: 'Delete' }),
+        'div',
+        { class: 'mp-actions' },
+        historyItems?.length
+          ? h('button', { class: 'mp-btn ghost', onclick: () => { selecting = new Set(); renderMeetings(false); } }, 'Select')
+          : null,
+        h('button', { class: 'mp-btn primary', onclick: () => { meetingsPage = false; post({ type: 'newMeeting' }); renderMeetings(true); } }, icon('plus'), 'New meeting'),
       ),
     );
-  });
+  }
+  const visible = historyMatches();
+  const all = visible.length > 0 && visible.every((m) => selecting!.has(m.id));
+  return h(
+    'div',
+    { class: 'mp-head' },
+    back,
+    h('h1', { class: 'mp-title' }, 'Meetings'),
+    h(
+      'div',
+      { class: 'mp-actions' },
+      h('span', { class: 'mp-count' }, `${selecting.size} selected`),
+      h('button', {
+        class: 'mp-btn ghost',
+        onclick: () => {
+          for (const m of visible) all ? selecting!.delete(m.id) : selecting!.add(m.id);
+          renderMeetings(false);
+        },
+      }, all ? 'Deselect all' : 'Select all'),
+      h('button', {
+        class: 'mp-btn danger',
+        disabled: selecting.size ? undefined : 'true',
+        onclick: () => post({ type: 'deleteMeetings', ids: [...selecting!] }),
+      }, 'Delete'),
+      h('button', { class: 'mp-btn ghost', onclick: () => { selecting = undefined; renderMeetings(false); } }, 'Cancel'),
+    ),
+  );
 }
 
-/** Updates the list in the open Meetings window, leaving the search box alone. */
-function renderHistory(): void {
-  if (!els || pop?.kind !== 'history') return;
-  const list = els.pop.querySelector('.history-list');
-  if (list) list.replaceChildren(...historyList());
-  else renderPop();
+function meetingsList(): HTMLElement {
+  const wrap = (...nodes: HTMLElement[]) => h('div', { class: 'mp-list' }, ...nodes);
+  if (!historyItems) return wrap(h('p', { class: 'mp-empty' }, 'Loading…'));
+  const items = historyMatches();
+  if (!items.length) {
+    return wrap(h('p', { class: 'mp-empty' }, historyItems.length ? `No meeting matches “${historyQuery.trim()}”.` : 'No meetings yet.'));
+  }
+  return wrap(
+    ...items.map((m) => {
+      const checked = !!selecting?.has(m.id);
+      const current = m.id === meeting?.id;
+      const toggle = () => {
+        if (selecting) {
+          checked ? selecting.delete(m.id) : selecting.add(m.id);
+          renderMeetings(false);
+        } else openMeeting(m.id);
+      };
+      return h(
+        'button',
+        {
+          class: `mp-row${checked ? ' checked' : ''}${current ? ' current' : ''}`,
+          title: selecting ? m.title : current ? `${m.title} (open now)` : `Open “${m.title}”`,
+          'aria-pressed': selecting ? String(checked) : undefined,
+          onclick: toggle,
+        },
+        selecting ? h('span', { class: `mp-check${checked ? ' on' : ''}` }, checked ? icon('check') : null) : null,
+        h('span', { class: 'mp-icon' }, m.running ? h('span', { class: 'live-dot', title: 'In session' }) : icon('chat')),
+        h('span', { class: 'mp-row-title' }, m.title),
+        h('span', { class: 'mp-meta' }, m.statusText),
+        h('span', { class: 'mp-time' }, relativeTime(m.updatedAt)),
+      );
+    }),
+  );
+}
+
+/** "← Meetings" above a meeting opened from the Meetings page. */
+function renderBackbar(): void {
+  if (!els) return;
+  const show = !meetingsPage && !!openedFromPage && openedFromPage === meeting?.id;
+  els.backbar.classList.toggle('hidden', !show);
+  els.backbar.replaceChildren(
+    ...(show ? [h('button', { class: 'mp-backlink', onclick: () => openMeetingsPage() }, icon('back'), 'Meetings')] : []),
+  );
 }
 
 // ---------------------------------------------------------------- open models
@@ -3331,6 +3419,14 @@ document.addEventListener('input', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && meetingsPage) {
+    e.preventDefault();
+    if (selecting) {
+      selecting = undefined;
+      renderMeetings(false);
+    } else closeMeetingsPage();
+    return;
+  }
   if (e.key === 'Escape' && pop && document.activeElement !== els?.ta) {
     closePop();
     els?.ta.focus();

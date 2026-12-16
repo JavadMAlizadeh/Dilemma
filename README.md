@@ -151,6 +151,7 @@ Up and Down in an empty composer walk through what you sent.
 - When you have the floor, start the next round, conclude, or ask for one more round once the planned rounds are done.
 - If a model fails to answer, its message offers **Retry**. You can also carry on without that invitee, or go back to the setup if nobody has spoken yet.
 - Writing after the conclusion reopens the meeting for an extra round.
+- **Meetings** (the clock icon in the view's title bar, or `/history`) fills the view with every meeting, newest first: search them, open one (a **← Meetings** link takes you back), start a new one, or **Select** several to delete them.
 - **Export minutes** (or `/export`) saves the meeting as Markdown: the dilemma, the participants and their models, the conclusion, the alignment and the full transcript.
 
 ### <a name="alignment" href="#alignment"><img src="assets/icons/alignment.svg" width="24" height="24" alt="" align="absmiddle" /></a> Alignment

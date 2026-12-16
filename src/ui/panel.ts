@@ -8,6 +8,7 @@ import type { Logger } from '../providers/types';
 import { parsePullName } from '../shared/models';
 import { PERSONA_PRESETS } from '../shared/presets';
 import type { Attachment, HistoryItem, HostToWebview, Meeting, Participant, WebviewToHost } from '../shared/types';
+import { statusText } from './format';
 import { webviewHtml } from './html';
 import type { OpenModels } from './openModels';
 
@@ -206,7 +207,10 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
     return this.store
       .list()
       .filter((m) => !isBlankDraft(m))
-      .map((m) => ({ id: m.id, title: displayTitle(m), running: this.sessions.isRunning(m.id), status: m.status }));
+      .map((m) => {
+        const running = this.sessions.isRunning(m.id);
+        return { id: m.id, title: displayTitle(m), running, status: m.status, statusText: statusText(m, running), updatedAt: m.updatedAt };
+      });
   }
 
   /** Opens the Models window, where open models are downloaded. */
@@ -418,6 +422,9 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
         return;
       case 'deleteMeeting':
         await vscode.commands.executeCommand('dilemma.deleteMeeting', str(msg.id));
+        return;
+      case 'deleteMeetings':
+        if (Array.isArray(msg.ids)) await vscode.commands.executeCommand('dilemma.deleteMeeting', msg.ids.map((x) => str(x)).filter(Boolean));
         return;
       case 'attachUris': {
         const uris: vscode.Uri[] = [];

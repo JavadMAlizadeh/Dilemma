@@ -339,6 +339,9 @@ export interface HistoryItem {
   /** A turn is running in it right now. */
   running: boolean;
   status: MeetingStatus;
+  /** "concluded", "round 2", "draft"… */
+  statusText: string;
+  updatedAt: number;
 }
 
 // ---- Messages between the extension host and the webview ----
@@ -397,6 +400,7 @@ export type WebviewToHost =
   | { type: 'renameMeeting'; id: string }
   | { type: 'exportMeeting'; id: string }
   | { type: 'deleteMeeting'; id: string }
+  | { type: 'deleteMeetings'; ids: string[] }
   | { type: 'continue' }
   | { type: 'pause' }
   | { type: 'stop' }

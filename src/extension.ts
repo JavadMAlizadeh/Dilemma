@@ -293,6 +293,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   register('dilemma.deleteMeeting', async (arg?: unknown) => {
+    if (Array.isArray(arg)) {
+      // Several at once, from the Meetings page.
+      const ms = arg.map((id) => store.get(String(id))).filter((x): x is Meeting => !!x);
+      if (!ms.length) return;
+      const what = ms.length === 1 ? `the meeting "${displayTitle(ms[0])}"` : `${ms.length} meetings`;
+      const answer = await vscode.window.showWarningMessage(`Delete ${what}? ${ms.length === 1 ? 'Its transcript' : 'Their transcripts'} will be lost.`, { modal: true }, 'Delete');
+      if (answer !== 'Delete') return;
+      const wasShown = ms.some((m) => m.id === view.current);
+      for (const m of ms) {
+        sessions.disposeSession(m.id);
+        await store.delete(m.id);
+      }
+      if (wasShown) await view.show((await newDraft()).id, false);
+      return;
+    }
     const m = await pickMeeting(arg, 'Delete which meeting?');
     if (!m) return;
     const answer = await vscode.window.showWarningMessage(
