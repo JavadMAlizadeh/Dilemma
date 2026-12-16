@@ -103,15 +103,15 @@ export function icon(name: IconName): HTMLElement {
   return span;
 }
 
-/** The Dilemma mark (media/logo.png) in the theme's text color. */
+/** The Dilemma mark (media/logo.png, 1024 px) in the theme's text color. */
 export function logo(small = false): HTMLElement {
   const span = document.createElement('span');
   span.className = small ? 'logo small' : 'logo';
-  span.innerHTML = `<svg viewBox="239.5 239.5 440 440" aria-hidden="true">
-    <circle cx="448.5" cy="470.5" r="130" fill="currentColor"/>
-    <g fill="none" stroke="currentColor" stroke-width="15.5">
-      <circle cx="606.5" cy="312.5" r="65.25"/><circle cx="317.5" cy="340" r="26.25"/>
-      <circle cx="299.5" cy="619.5" r="52.25"/><circle cx="588.5" cy="610.5" r="39.25"/>
+  span.innerHTML = `<svg viewBox="0 0 512 512" aria-hidden="true">
+    <circle cx="243.08" cy="268.92" r="151.4" fill="currentColor"/>
+    <g fill="none" stroke="currentColor" stroke-width="19">
+      <circle cx="91.06" cy="116.9" r="29.86"/><circle cx="427.22" cy="84.78" r="75.28"/>
+      <circle cx="69.64" cy="442.36" r="60.14"/><circle cx="405.8" cy="431.65" r="45"/>
     </g></svg>`;
   return span;
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 (2026-12-16)
+
+- A new Dilemma logo: the extension icon, the Activity Bar icon, the logo in the view and the README figures.
+
 ## 1.0.0 (2026-12-16)
 
 The first public release.

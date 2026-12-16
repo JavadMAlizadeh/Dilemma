@@ -78,11 +78,11 @@ ${note ? `<text class="t" x="${w - 48}" y="82" font-size="12.5" text-anchor="end
 
 /** The Dilemma mark (media/logo.png): a full circle among four rings. */
 function mark(x, y, size, color) {
-  return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="239.5 239.5 440 440">
-  <circle cx="448.5" cy="470.5" r="130" fill="${color}"/>
-  <g fill="none" stroke="${color}" stroke-width="15.5">
-    <circle cx="606.5" cy="312.5" r="65.25"/><circle cx="317.5" cy="340" r="26.25"/>
-    <circle cx="299.5" cy="619.5" r="52.25"/><circle cx="588.5" cy="610.5" r="39.25"/>
+  return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 512 512">
+  <circle cx="243.08" cy="268.92" r="151.4" fill="${color}"/>
+  <g fill="none" stroke="${color}" stroke-width="19">
+    <circle cx="91.06" cy="116.9" r="29.86"/><circle cx="427.22" cy="84.78" r="75.28"/>
+    <circle cx="69.64" cy="442.36" r="60.14"/><circle cx="405.8" cy="431.65" r="45"/>
   </g></svg>`;
 }
 
@@ -120,9 +120,9 @@ function hero() {
   // logo tile and wordmark
   // the app icon (media/logo.png): a white mark on black, at the icon's proportions
   const tile = 96;
-  const markSize = (tile * 440) / 920;
-  const inset = (tile * 239.5) / 920;
-  body += `<rect x="72" y="114" width="${tile}" height="${tile}" rx="24" fill="#0A0A0A"/>
+  const markSize = (tile * 512 * 1.15385) / 1024;
+  const inset = (tile * 216.62) / 1024;
+  body += `<rect x="72" y="114" width="${tile}" height="${tile}" rx="${n((tile * 236) / 1024)}" fill="#0A0A0A"/>
 ${mark(n(72 + inset), n(114 + inset), n(markSize), '#FFFFFF')}
 <text class="t" x="190" y="194" font-size="86" font-weight="800" letter-spacing="-2.8" fill="${C.text}">Dilemma</text>
 <text class="t" x="72" y="258" font-size="22" font-weight="600" fill="${C.soft}">Put a hard question to a room of AI models —</text>

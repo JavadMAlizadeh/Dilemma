@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="229.5 229.5 460 460">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 512 512">
   <!-- The Dilemma mark (media/logo.png), drawn in one color for the Activity Bar. Rings are a little bolder so they hold up at 16-24 px. -->
-  <circle cx="448.5" cy="470.5" r="130" fill="currentColor"/>
-  <g fill="none" stroke="currentColor" stroke-width="20">
-    <circle cx="606.5" cy="312.5" r="63"/>
-    <circle cx="317.5" cy="340" r="24"/>
-    <circle cx="299.5" cy="619.5" r="50"/>
-    <circle cx="588.5" cy="610.5" r="37"/>
+  <circle cx="243.08" cy="268.92" r="151.4" fill="currentColor"/>
+  <g fill="none" stroke="currentColor" stroke-width="26">
+    <circle cx="91.06" cy="116.9" r="26.36"/>
+    <circle cx="427.22" cy="84.78" r="71.78"/>
+    <circle cx="69.64" cy="442.36" r="56.64"/>
+    <circle cx="405.8" cy="431.65" r="41.5"/>
   </g>
 </svg>

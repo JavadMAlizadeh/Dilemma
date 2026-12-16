@@ -2,7 +2,7 @@
   "name": "dilemma",
   "displayName": "Dilemma",
   "description": "Round-table meetings with Claude Code, Codex, Antigravity and open models. Give each invitee a character, argue your dilemma out critically, and leave with a conclusion.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "JavadMAlizadeh",
   "license": "PolyForm-Noncommercial-1.0.0",
   "private": true,
