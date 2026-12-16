@@ -255,9 +255,9 @@ Dilemma runs on your computer, inside VS Code. It has no server and no account o
 **What Dilemma keeps, on your computer only**
 
 - **Your meetings**: your name as it appears in the meeting, the dilemma, the background, the text of attached files, the transcript, the conclusion and the alignment maps. Each meeting is a JSON file in VS Code's storage for the extension:
-  - macOS: `~/Library/Application Support/Code/User/globalStorage/dilemma.dilemma/meetings`
-  - Windows: `%APPDATA%\Code\User\globalStorage\dilemma.dilemma\meetings`
-  - Linux: `~/.config/Code/User/globalStorage/dilemma.dilemma/meetings`
+  - macOS: `~/Library/Application Support/Code/User/globalStorage/javadmalizadeh.dilemma/meetings`
+  - Windows: `%APPDATA%\Code\User\globalStorage\javadmalizadeh.dilemma\meetings`
+  - Linux: `~/.config/Code/User/globalStorage/javadmalizadeh.dilemma/meetings`
 
   They are never uploaded, and VS Code's Settings Sync doesn't copy them to other computers. Delete meetings on the **Meetings** page (`/history`; **Select** deletes several at once), which removes their files, or delete the folder.
 - **Text you haven't sent yet**, so it's still in the composer when you come back.
