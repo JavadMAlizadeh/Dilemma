@@ -10,6 +10,12 @@
 
 ---
 
+Choose up to **8 AI invitees per meeting**. Mix cloud models with local models, or connect your own command-line tool.
+
+<video controls width="100%" preload="none" poster="https://raw.githubusercontent.com/JavadMAlizadeh/Dilemma/main/extension/assets/Dilemma-Poster.jpg" src="https://raw.githubusercontent.com/JavadMAlizadeh/Dilemma/main/extension/assets/Dilemma-Demo.mp4"></video>
+
+[Watch a sample meeting with five models (30 seconds)](https://raw.githubusercontent.com/JavadMAlizadeh/Dilemma/main/extension/assets/Dilemma-Demo.mp4)
+
 Dilemma holds meetings with AI models. You put a question on the table and invite models from Claude Code, Codex, Antigravity, Grok Build, GitHub Copilot or open models running on your own computer, each with a character. They argue it out round by round, you take part, and the meeting ends with a written conclusion.
 
 ## Versions

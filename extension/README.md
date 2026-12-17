@@ -26,6 +26,12 @@
 
 ---
 
+Choose up to **8 AI invitees per meeting**. Mix cloud models with local models, or connect your own command-line tool.
+
+<video controls width="100%" preload="none" poster="https://raw.githubusercontent.com/JavadMAlizadeh/Dilemma/main/extension/assets/Dilemma-Poster.jpg" src="https://raw.githubusercontent.com/JavadMAlizadeh/Dilemma/main/extension/assets/Dilemma-Demo.mp4"></video>
+
+[Watch a sample meeting with five models (30 seconds)](https://raw.githubusercontent.com/JavadMAlizadeh/Dilemma/main/extension/assets/Dilemma-Demo.mp4)
+
 Dilemma is a VS Code extension for holding meetings with AI models. You put a question on the table, invite models from Claude Code, Codex and Antigravity (and GitHub Copilot, open models running on your own computer, or any command-line tool you add), and give each one a character. They argue it out critically, round by round, and you take part as one of the invitees. The meeting ends with a written conclusion: the decision, why, where people disagreed, risks, next steps and everyone's final position. Alignment cards in the chat chart how far the members' thinking overlaps in each round and at the end.
 
 Each invitee runs on the CLI of a coding agent you already use and are signed in to, or on an open model (Qwen, Llama, Gemma, Mistral, DeepSeek and thousands more) that Dilemma downloads and runs on your computer through Ollama. Dilemma doesn't ask you for API keys: it uses the Claude Code, Codex, Antigravity and other tools you already have installed, on the accounts you already use with them.
