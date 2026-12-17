@@ -28,9 +28,11 @@
 
 Choose up to **8 AI invitees per meeting**. Mix cloud models with local models, or connect your own command-line tool.
 
-<video controls width="100%" preload="none" poster="https://raw.githubusercontent.com/JavadMAlizadeh/Dilemma/main/extension/assets/Dilemma-Poster.jpg" src="https://raw.githubusercontent.com/JavadMAlizadeh/Dilemma/main/extension/assets/Dilemma-Demo.mp4"></video>
+<p align="center">
+  <a href="https://github.com/JavadMAlizadeh/Dilemma#readme"><img src="assets/Dilemma-Demo.gif" alt="A 30-second sample meeting: five AI models discuss whether to rewrite a slow API in Rust" width="100%" /></a>
+</p>
 
-[Watch a sample meeting with five models (30 seconds)](https://raw.githubusercontent.com/JavadMAlizadeh/Dilemma/main/extension/assets/Dilemma-Demo.mp4)
+<p align="center"><sub>A sample meeting with five models. <a href="https://github.com/JavadMAlizadeh/Dilemma#readme">Watch it with sound on GitHub</a>.</sub></p>
 
 Dilemma is a VS Code extension for holding meetings with AI models. You put a question on the table, invite models from Claude Code, Codex and Antigravity (and GitHub Copilot, open models running on your own computer, or any command-line tool you add), and give each one a character. They argue it out critically, round by round, and you take part as one of the invitees. The meeting ends with a written conclusion: the decision, why, where people disagreed, risks, next steps and everyone's final position. Alignment cards in the chat chart how far the members' thinking overlaps in each round and at the end.
 
@@ -108,8 +110,8 @@ From a packaged build:
 
 ```sh
 npm install
-npm run package          # writes dist-vsix/dilemma-1.0.1.vsix
-code --install-extension dist-vsix/dilemma-1.0.1.vsix
+npm run package          # writes dist-vsix/dilemma-1.0.2.vsix
+code --install-extension dist-vsix/dilemma-1.0.2.vsix
 ```
 
 Then reload the VS Code window. If the `code` command isn't on your `PATH`, use **Extensions: Install from VSIX…** from the Command Palette instead.

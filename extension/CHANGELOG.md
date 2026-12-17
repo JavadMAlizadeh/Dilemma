@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2 (2026-12-17)
+
+- A 30-second demo of a sample meeting at the top of the README and the Marketplace page.
+
 ## 1.0.1 (2026-12-16)
 
 - A new Dilemma logo: the extension icon, the Activity Bar icon, the logo in the view and the README figures.
