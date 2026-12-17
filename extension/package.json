@@ -403,6 +403,7 @@
     "package": "npm run typecheck && node scripts/readme-vsix.mjs && vsce package --no-dependencies --readme-path out/README.md --baseContentUrl https://github.com/JavadMAlizadeh/Dilemma/blob/main/extension --baseImagesUrl https://github.com/JavadMAlizadeh/Dilemma/raw/main/extension --out dist-vsix/",
     "test": "node esbuild.mjs && node out/engine-test.js",
     "smoke": "node esbuild.mjs && node out/smoke.js",
+    "bench": "node esbuild.mjs && node out/bench.js",
     "preview": "node esbuild.mjs && node scripts/harness.mjs"
   },
   "devDependencies": {

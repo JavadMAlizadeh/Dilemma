@@ -9,3 +9,8 @@ dist-vsix/
 _Plan/
 _Paper/
 _Media/
+
+# Benchmark: GPQA must never be published (its questions, or transcripts that quote them)
+benchmark/data/
+benchmark/runs/
+benchmark/.venv/

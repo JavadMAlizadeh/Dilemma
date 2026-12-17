@@ -1,0 +1,15 @@
+{
+  "seats": [
+    { "key": "A", "vendor": "anthropic", "provider": "claude", "model": "haiku", "effort": "" },
+    { "key": "B", "vendor": "openai", "provider": "codex", "model": "gpt-6-luna", "effort": "low" },
+    { "key": "C", "vendor": "google", "provider": "antigravity", "model": "gemini-4-hydrogen-low", "effort": "" }
+  ],
+  "chair": "A",
+  "rounds": 3,
+  "scK": 5,
+  "responseLength": "standard",
+  "timeoutMs": 300000,
+  "maxTranscriptChars": 60000,
+  "perProvider": { "claude": 5, "codex": 5, "antigravity": 6 },
+  "maxCalls": { "claude": 6000, "codex": 5000, "antigravity": 9000 }
+}

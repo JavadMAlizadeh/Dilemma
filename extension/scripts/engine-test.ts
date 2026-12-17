@@ -11,6 +11,7 @@ import { cloudCatalog } from '../src/providers/ollama/catalog';
 import { deviceCode, signInLink, wantsPastedCode } from '../src/providers/signInOutput';
 import { cloudLocalName, isCloudName, prettyCloudName } from '../src/shared/models';
 import { parseAlignment } from '../src/meeting/alignment';
+import { extractAnswer, extractDecision, pairAgreement, plurality } from './bench/answer';
 import { createMeeting, renameAutoSeats } from '../src/meeting/factory';
 import { buildArgs, splitCommand } from '../src/providers/command';
 import { contextFor, effortsFor, ThinkFilter } from '../src/providers/ollama/adapter';
@@ -175,6 +176,52 @@ const seq = (calls: Call[]) => calls.filter((c) => c.name !== 'analyst').map((c)
 const kinds = (m: Meeting) => m.messages.map((x) => x.kind);
 
 const tests: [string, () => Promise<void>][] = [
+  [
+    'benchmark: reads the answer letter out of a reply',
+    async () => {
+      const cases: [string, string | undefined][] = [
+        ['Long reasoning...\nAnswer: C', 'C'],
+        ['**Answer:** (B)', 'B'],
+        ['Final answer: D.', 'D'],
+        ['I said Answer: A before, but now Answer: B', 'B'],
+        ['ANSWER: [c]', 'C'],
+        ['Answer - D', 'D'],
+        ['So the correct answer is (A), because the shift is larger.', 'A'],
+        ['## Decision\nThe group agrees. Answer: C — the ester.', 'C'],
+        ['## Decision\nNo consensus. The leading option is B.\n\nAnswer: B', 'B'],
+        ['Reasoning about A and B here.\n\n**D**', 'D'],
+        ['I go with option B.', 'B'],
+        ['Answer: As I argued, the ring strain dominates.', undefined],
+        ['Answer: Because A) is wrong', undefined],
+        ['The answers differ: Bob thinks so.', undefined],
+        ['', undefined],
+        ['Answer: E', undefined],
+        ['Answer: C\n\nWhy: (A) fails because...', 'C'],
+      ];
+      for (const [text, want] of cases) assert.equal(extractAnswer(text), want, JSON.stringify(text));
+      assert.equal(extractAnswer('I think the answer is a subtle one.'), undefined, 'a lowercase article is not a letter');
+      const conclusions: [string, string | undefined][] = [
+        ['## Decision\nAnswer: C\n\n## Why\n- Option B fails.', 'C'],
+        ['## Decision\nNo consensus. Leading option is C, (1+nv)/(n+v).\n\n## Why\n- Option A gives more than 1.', 'C'],
+        ['## Decision\nNo consensus is needed: all participants converged on D, so the group recommends D, ΔP_z = ħ/√2.\n\n## Why\n- Option B would require the range.', 'D'],
+        ['## Decision\nNo consensus needed: the group unanimously recommends option A, r = (0,0,0).\n\n## Why\n- Option B is the pure state.', 'A'],
+        ['## Decision\nThe group is split between B and C.\n\n## Why\n- Option B ...', undefined],
+        ['## Decision\nA careful reading favours the ester.\n\n## Why\n- Option D ...', undefined],
+        ['## Why\n- Option B fails.', undefined],
+        ['## Decision\nChoose **C) 8**. Product 4 has eight environments.\n\n## Why', 'C'],
+        ['## Decision\nRecommend **A**: under the usual model.\n\n## Why', 'A'],
+        ['## Decision\nAdopt C (4π). The integral equals the flux.\n\n## Why\n- Option A is wrong.', 'C'],
+      ];
+      for (const [text, want] of conclusions) assert.equal(extractDecision(text), want, JSON.stringify(text));
+      assert.equal(plurality(['A', 'B', 'A']), 'A');
+      assert.equal(plurality(['A', 'B', 'C'], ['C']), 'C', 'a three-way tie goes to the tie-breaker');
+      assert.equal(plurality(['A', 'B', undefined], ['B']), 'B');
+      assert.equal(plurality([undefined, undefined]), undefined);
+      assert.equal(pairAgreement(['A', 'A', 'A']), 1);
+      assert.equal(pairAgreement(['A', 'A', 'B']), 1 / 3);
+      assert.equal(pairAgreement(['A', undefined, undefined]), 0);
+    },
+  ],
   [
     'a muted invitee sits out rounds and closing statements until unmuted, but still answers @mentions',
     async () => {

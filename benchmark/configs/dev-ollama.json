@@ -1,0 +1,15 @@
+{
+  "seats": [
+    { "key": "A", "vendor": "llama", "provider": "ollama", "model": "llama3.2:latest", "effort": "" },
+    { "key": "B", "vendor": "qwen", "provider": "ollama", "model": "llama3.2:latest", "effort": "" },
+    { "key": "C", "vendor": "gemma", "provider": "ollama", "model": "llama3.2:latest", "effort": "" }
+  ],
+  "chair": "A",
+  "rounds": 2,
+  "scK": 3,
+  "responseLength": "brief",
+  "timeoutMs": 240000,
+  "maxTranscriptChars": 60000,
+  "perProvider": { "ollama": 1 },
+  "maxCalls": { "ollama": 1000 }
+}

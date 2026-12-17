@@ -41,8 +41,8 @@ const builds = [
 ];
 
 if (!production) {
-  // Headless checks that need no VS Code: the engine test and the real-CLI smoke test.
-  for (const name of ['engine-test', 'smoke']) {
+  // Headless checks that need no VS Code: the engine test, the real-CLI smoke test and the benchmark harness.
+  for (const name of ['engine-test', 'smoke', 'bench']) {
     builds.push({
       ...common,
       entryPoints: [`scripts/${name}.ts`],
