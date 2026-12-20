@@ -1168,6 +1168,14 @@ const alignDeps: AlignDeps = {
   avatar: (p) => avatar(p),
   button: (label, iconName, onclick, opts) => button(label, iconName as IconName | null, onclick, opts),
   post,
+  jump: (messageId) => {
+    const el = els?.list.querySelector<HTMLElement>(`[data-msg="${CSS.escape(messageId)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  },
 };
 
 function build(): void {
@@ -3195,7 +3203,7 @@ function messageEl(msg: MeetingMessage): HTMLElement {
   if (p?.kind === 'human') {
     return h(
       'article',
-      { class: 'msg human', style: { '--c': color } },
+      { class: 'msg human', style: { '--c': color }, 'data-msg': msg.id },
       msg.blind ? h('div', { class: 'meta' }, h('span', { class: 'dilemma-label', title: "Given in the blind round, without seeing anyone else's answer" }, 'Your blind answer')) : null,
       h('div', { class: 'text md', html: md(msg.text) }),
       msg.attachments?.length
@@ -3212,7 +3220,7 @@ function messageEl(msg: MeetingMessage): HTMLElement {
   }
   return h(
     'article',
-    { class: `msg ai ${msg.kind}`, style: { '--c': color } },
+    { class: `msg ai ${msg.kind}`, style: { '--c': color }, 'data-msg': msg.id },
     speakerLine(p, [
       seatBadge(p, msg.model),
       msg.kind === 'closing' ? h('span', { class: 'tag' }, 'Closing statement') : null,
@@ -3315,6 +3323,8 @@ function alignEl(stage: string): HTMLElement | null {
     s ? `${s.ts}:${s.error ?? ''}` : '',
     (session?.analyzing ?? []).includes(stage) ? 'busy' : '',
     stage === 'final' ? (m.alignment ?? []).map((x) => x.ts).join(',') : '',
+    // The position record counts answer letters from the turns, so new turns can change the card.
+    m.messages.length,
     m.participants.map((p) => p.name + p.color).join(','),
     stage === 'final' ? Math.round(width / 40) : 0,
   ].join('|');

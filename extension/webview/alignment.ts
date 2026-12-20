@@ -2,6 +2,18 @@
 // and after the conclusion. Charts are plain SVG and HTML; every value is also
 // printed (in a cell, a label or the stage buttons), so tooltips only add detail.
 
+import {
+  countText,
+  participantName,
+  positionRecord,
+  recordStageName,
+  recordSummary,
+  sourceText,
+  switchCountText,
+  switchText,
+  type PositionRecord,
+  type RecordStage,
+} from '../src/shared/record';
 import type { AlignmentSnapshot, Meeting, Participant, SessionState, WebviewToHost } from '../src/shared/types';
 
 type Child = Node | string | null | undefined | false;
@@ -16,6 +28,8 @@ export interface AlignDeps {
   avatar(p: Participant | undefined): HTMLElement;
   button(label: string, icon: string | null, onclick: () => void, opts?: { kind?: 'primary' | 'secondary' | 'ghost'; small?: boolean; title?: string }): HTMLButtonElement;
   post(msg: WebviewToHost): void;
+  /** Scroll the chat to a turn and highlight it. */
+  jump?(messageId: string): void;
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -257,7 +271,7 @@ function positionsCard(snaps: AlignmentSnapshot[], order: Map<string, { index: n
           'div',
           { class: 'pos-meta' },
           pos.confidence !== undefined ? h('span', null, `${pos.confidence}% sure`) : null,
-          moved ? h('span', { class: 'moved' }, 'changed') : null,
+          moved ? h('span', { class: 'moved' }, 'switched') : null,
         ),
       );
       bindTip(cell, () => [
@@ -421,6 +435,104 @@ function stageDetail(s: AlignmentSnapshot, order: Map<string, { index: number; l
   return out;
 }
 
+// ---------------------------------------------------------------- position record
+
+/** One stage's counts, beside the chair's consensus: "2 of 3 answered B · 1 switched", and where they come from. */
+function recordLine(rs: RecordStage, rec: PositionRecord, ctx: AlignContext, deps: AlignDeps): HTMLElement {
+  const { h } = deps;
+  const name = participantName(ctx.meeting);
+  const exact = rec.source === 'letters';
+  const el = h(
+    'div',
+    { class: 'ac-record', tabindex: 0 },
+    h('span', { class: 'ac-record-icon', 'aria-hidden': 'true' }),
+    h('strong', null, countText(rs, rec.source)),
+    switchCountText(rs) ? h('span', null, ` · ${switchCountText(rs)}`) : null,
+    h('span', { class: `ac-source${exact ? ' exact' : ''}` }, exact ? 'exact' : 'estimate'),
+  );
+  bindTip(el, () => [
+    countText(rs, rec.source),
+    `Position record · ${sourceText(rec.source)}`,
+    rs.switches.length ? rs.switches.map((x) => switchText(x, rec, name)).join('\n') : 'Nobody switched at this stage.',
+  ]);
+  return el;
+}
+
+/** The whole record, on the final card: each stage's counts, and every switch with a link to its turn. */
+function recordCard(rec: PositionRecord, ctx: AlignContext, deps: AlignDeps): HTMLElement {
+  const { h } = deps;
+  const name = participantName(ctx.meeting);
+  const exact = rec.source === 'letters';
+  const rows = rec.stages.map((s) =>
+    h(
+      'li',
+      { class: 'rec-stage' },
+      h('span', { class: 'rec-when' }, recordStageName(s.stage), s.blind ? h('span', { class: 'tag' }, 'blind') : null),
+      h('span', { class: 'rec-count' }, countText(s, rec.source)),
+      s.switches.length
+        ? h(
+            'ul',
+            { class: 'rec-switches' },
+            ...s.switches.map((x) => {
+              const text = switchText(x, rec, name);
+              const p = ctx.participantById(x.participantId);
+              return h(
+                'li',
+                null,
+                deps.avatar(p),
+                x.messageId && deps.jump
+                  ? h('button', { class: 'linkish', type: 'button', title: 'Read the turn in which they switched', onclick: () => deps.jump!(x.messageId!) }, text)
+                  : h('span', null, text),
+              );
+            }),
+          )
+        : null,
+    ),
+  );
+  let grid: HTMLElement | null = null;
+  if (exact) {
+    const people = ctx.meeting.participants.filter((p) => rec.stages.some((s) => s.positions.some((x) => x.participantId === p.id)));
+    const switchedAt = (id: string, stage: string) => rec.stages.find((s) => s.stage === stage)?.switches.some((x) => x.participantId === id);
+    grid = h(
+      'div',
+      { class: 'table-scroll' },
+      h(
+        'table',
+        { class: 'rec-grid' },
+        h('thead', null, h('tr', null, h('th', { class: 'who' }, 'Member'), ...rec.stages.map((s) => h('th', null, s.stage === 'final' ? 'Final' : `R${s.round}`)))),
+        h(
+          'tbody',
+          null,
+          ...people.map((p) =>
+            h(
+              'tr',
+              null,
+              h('th', { class: 'who', scope: 'row' }, deps.avatar(p), h('span', { class: 'who-name', title: p.name }, p.name)),
+              ...rec.stages.map((s) => {
+                const pos = s.positions.find((x) => x.participantId === p.id);
+                return h('td', { class: switchedAt(p.id, s.stage) ? 'switched' : '' }, pos?.label ?? '—');
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  return h(
+    'section',
+    { class: 'viz-card rec-card' },
+    h(
+      'div',
+      { class: 'viz-title' },
+      h('h3', null, 'Position record'),
+      h('span', { class: 'muted' }, exact ? 'Exact: counted from the answer letters' : 'The chair’s estimate, from its maps: check it against the turns'),
+    ),
+    h('p', { class: 'rec-summary' }, recordSummary(rec)),
+    grid,
+    h('ol', { class: 'rec-stages' }, ...rows),
+  );
+}
+
 // ---------------------------------------------------------------- inline, in the chat
 
 /**
@@ -499,7 +611,7 @@ export function stageCard(stage: string, ctx: AlignContext, deps: AlignDeps, wid
             );
             bindTip(el, () => [
               p?.name ?? '?',
-              `${g.label}${moved(x.participantId, x.group) ? ' · changed position' : ''}`,
+              `${g.label}${moved(x.participantId, x.group) ? ' · switched position' : ''}`,
               x.stance || undefined,
             ]);
             return el;
@@ -509,8 +621,19 @@ export function stageCard(stage: string, ctx: AlignContext, deps: AlignDeps, wid
     }),
   );
 
+  // The position record's counts stand beside the chair's consensus. On the final card they are
+  // those of the final positions; when the record has no final stage (no closing statements), the last one.
+  const rec = positionRecord(m);
+  const recStage = rec?.stages.find((x) => x.stage === stage) ?? (stage === 'final' ? rec?.stages.at(-1) : undefined);
   const detail = h('details', { class: 'ac-more' }, h('summary', null, 'Who agrees with whom'), ...stageDetail(s, order, ctx, deps).filter((el) => !el.querySelector('.meters')));
-  const card = h('section', { class: `align-card${stage === 'final' ? ' final' : ''}` }, head(consensus), s.summary ? h('p', { class: 'ac-summary' }, s.summary) : null, groups);
+  const card = h(
+    'section',
+    { class: `align-card${stage === 'final' ? ' final' : ''}` },
+    head(consensus),
+    rec && recStage ? recordLine(recStage, rec, ctx, deps) : null,
+    s.summary ? h('p', { class: 'ac-summary' }, s.summary) : null,
+    groups,
+  );
 
   if (s.decision?.length) {
     card.append(
@@ -532,6 +655,9 @@ export function stageCard(stage: string, ctx: AlignContext, deps: AlignDeps, wid
     );
   }
   card.append(detail);
+  if (stage === 'final' && rec && rec.stages.length > 1) {
+    card.append(h('details', { class: 'ac-more', open: true }, h('summary', null, 'Position record'), recordCard(rec, ctx, deps)));
+  }
   if (stage === 'final' && ok.length > 1) {
     const plotWidth = Math.max(220, Math.min(880, width) - 60);
     const evolved = h('details', { class: 'ac-more', open: true }, h('summary', null, 'How the meeting evolved'));
@@ -539,12 +665,12 @@ export function stageCard(stage: string, ctx: AlignContext, deps: AlignDeps, wid
     evolved.append(positionsCard(snaps, order, ctx, deps));
     card.append(evolved);
   }
-  card.append(readingHelp(stage === 'final' && !!s.decision?.length, deps));
+  card.append(readingHelp(stage === 'final' && !!s.decision?.length, rec?.source, deps));
   return card;
 }
 
 /** "How to read this", folded: where the numbers come from and what they do and don't say. */
-function readingHelp(withDecision: boolean, deps: AlignDeps): HTMLElement {
+function readingHelp(withDecision: boolean, source: PositionRecord['source'] | undefined, deps: AlignDeps): HTMLElement {
   const { h } = deps;
   const item = (label: string, text: string) => h('li', null, h('strong', null, label), ' ', text);
   return h(
@@ -557,7 +683,18 @@ function readingHelp(withDecision: boolean, deps: AlignDeps): HTMLElement {
       item('An estimate, not a measurement.', 'The chair’s model reads the transcript after each round and judges where everyone stands. Treat the numbers as a summary to check against what was said.'),
       item('Positions.', 'Each position is one recommendation; the same color means the same position across cards. The % after a name is their confidence: what they said, or else the chair’s estimate from how firmly they argued.'),
       item('Agreement and consensus.', 'Two members score 100 when they recommend the same thing for the same reasons, about 50 when they partly overlap, 0 when they are opposed. Consensus is the average over every pair. As a rough guide: 80 or more is broad agreement, 50–80 partial, under 50 a real split.'),
-      item('moved, changed.', 'The member changed position since the previous map. Read their turn: what changed their mind is often the most useful part of the meeting.'),
+      source
+        ? item(
+            'Position record.',
+            source === 'letters'
+              ? 'The line under the title counts who gave the same answer and who switched. Every member ended each turn with an answer letter, so these counts are exact, unlike the consensus beside them.'
+              : 'The line under the title counts who holds the same position and who switched, from the chair’s map. With no answer letters to count, it is an estimate too: check it against the turns.',
+          )
+        : null,
+      item(
+        'switched.',
+        'The member changed position since the previous stage. “To the position most others held” means they moved to the position most of the others held the stage before. That records the switch, not its cause (models also change answers with nobody to follow), so read their turn: what changed their mind is often the most useful part of the meeting.',
+      ),
       withDecision
         ? item('Agreement with the decision.', 'How closely each member’s final position matches the conclusion, from 100 (fully) to 0 (opposed). Before acting, read the closing statement of anyone who scores low.')
         : null,

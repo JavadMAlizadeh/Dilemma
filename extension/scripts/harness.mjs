@@ -254,6 +254,36 @@ const blindRound = [
   msg('p-nova', 'speech', "Rust. If this works we'll hire into a codebase that either scales or needs a painful rewrite under load in year two.", { blind: true }),
 ];
 
+// A multiple-choice question: every member ends each turn with "Answer: X", so the position record is exact.
+const mcqRound = (r, list) => list.map(([who, text, extra]) => ({ ...msg(who, 'speech', text, extra), round: r }));
+const mcqMessages = [
+  msg('system', 'system', blindLabel),
+  ...mcqRound(1, [
+    ['p-ada', 'The ester hydrolyses first under these conditions, which rules out C.\n\nAnswer: A', { blind: true }],
+    ['p-max', 'Counting the stereocentres after the second step gives two, not three.\n\nAnswer: B', { blind: true }],
+    ['p-nova', 'Two stereocentres, and the base cannot epimerise the alpha carbon.\n\nAnswer: B', { blind: true }],
+  ]),
+  { ...msg('system', 'system', 'Round 2 of 2'), round: 2 },
+  ...mcqRound(2, [
+    ['p-ada', 'Max is right that the alpha carbon survives; I had the order of the steps wrong.\n\nAnswer: B'],
+    ['p-max', 'Still two stereocentres.\n\nAnswer: B'],
+    ['p-nova', "On a second look the base can epimerise it after all, through the enolate.\n\nAnswer: D"],
+  ]),
+  { ...msg('system', 'system', 'Closing statements'), round: 2 },
+  { ...msg('p-ada', 'closing', 'Answer: B'), round: 2 },
+  { ...msg('p-max', 'closing', 'Answer: B'), round: 2 },
+  { ...msg('p-nova', 'closing', 'The enolate argument stands.\n\nAnswer: D'), round: 2 },
+  { ...msg('system', 'system', 'Conclusion by Ada'), round: 2 },
+  { ...msg('p-ada', 'conclusion', '## Decision\nAnswer: B\n\n## Where we disagreed\n- **Nova** holds D, through the enolate.'), round: 2 },
+];
+const L = { a: { key: 'G1', label: 'A: ester hydrolyses first' }, b: { key: 'G2', label: 'B: two stereocentres' }, d: { key: 'G3', label: 'D: epimerised via enolate' } };
+const mcqAlignment = [
+  { stage: 'r1', round: 1, ts: 1, analystId: 'p-ada', groups: [L.a, L.b], positions: [pos('p-ada', 'G1', 'A, the ester goes first', 60), pos('p-max', 'G2', 'B, two stereocentres', 80), pos('p-nova', 'G2', 'B, no epimerisation', 70)], agreement: [pair('p-ada', 'p-max', 20), pair('p-ada', 'p-nova', 25), pair('p-max', 'p-nova', 90)], consensus: 45, summary: 'Max and Nova pick B; Ada picks A.' },
+  { stage: 'r2', round: 2, ts: 2, analystId: 'p-ada', groups: [L.b, L.d], positions: [pos('p-ada', 'G2', 'B, after rechecking the order', 75), pos('p-max', 'G2', 'B', 85), pos('p-nova', 'G3', 'D, epimerised via the enolate', 65)], agreement: [pair('p-ada', 'p-max', 92), pair('p-ada', 'p-nova', 30), pair('p-max', 'p-nova', 28)], consensus: 50, summary: 'Ada joins B; Nova moves to D.' },
+  { stage: 'final', round: 2, ts: 3, analystId: 'p-ada', groups: [L.b, L.d], positions: [pos('p-ada', 'G2', 'B', 80), pos('p-max', 'G2', 'B', 85), pos('p-nova', 'G3', 'D', 65)], agreement: [pair('p-ada', 'p-max', 95), pair('p-ada', 'p-nova', 30), pair('p-max', 'p-nova', 30)], consensus: 52, decision: [{ participantId: 'p-ada', score: 100 }, { participantId: 'p-max', score: 100 }, { participantId: 'p-nova', score: 10 }], summary: 'Ada and Max answer B; Nova holds D.' },
+];
+const meetingMcq = { ...base, title: 'Stereocentres after two steps', agenda: 'How many stereocentres does the product have? (A) 1 (B) 2 (C) 3 (D) 4', status: 'concluded', round: 2, settings: { ...base.settings, rounds: 2 }, conclusion: mcqMessages.at(-1).text, alignment: mcqAlignment, messages: mcqMessages };
+
 const scenarios = {
   setup: {
     init: {
@@ -351,6 +381,10 @@ const scenarios = {
   },
   done: {
     init: { type: 'init', meeting: meetingDone, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'concluded' } },
+    after: [],
+  },
+  'record-letters': {
+    init: { type: 'init', meeting: meetingMcq, providers, presets, hasWorkspace: true, state: { ...idleState, phase: 'concluded' } },
     after: [],
   },
   'done-unmapped': {

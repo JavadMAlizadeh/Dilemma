@@ -189,10 +189,11 @@ Alignment is part of the chat. After each round, a card shows where everyone sta
 </p>
 
 - **Consensus**: the mean agreement between every pair of members, 0–100, with the change since the last map.
-- **Positions**: each position and who holds it, with their confidence. *moved* marks a member who changed position.
+- **Position record**: counts beside the consensus, such as *2 of 3 answered B · 1 switched*, marked *exact* or *estimate* (see below).
+- **Positions**: each position and who holds it, with their confidence. *switched* marks a member who changed position.
 - **Who agrees with whom** (folded): pairwise agreement for that stage.
 
-After the conclusion, the final card adds each member's **agreement with the decision** and **how the meeting evolved**: consensus over the rounds and every member's position at every stage.
+After the conclusion, the final card adds each member's **agreement with the decision**, the whole **position record** (each stage's counts, and every switch: who, from what, to what, when, and whether to the position most of the others held the stage before; click one to read that turn), and **how the meeting evolved**: consensus over the rounds and every member's position at every stage. The exported minutes have the position record too.
 
 #### Reading the alignment cards
 
@@ -201,7 +202,8 @@ Each card has a folded **How to read this** with a short version of what follows
 - **An estimate, not a measurement.** After each round, the chair's model reads the transcript and judges where everyone stands. The numbers are its reading of the debate, so check them against what was actually said, especially before relying on them.
 - **Positions.** Each position is one recommendation, worded by the chair's model. Members who recommend substantially the same thing share a position even if their reasons differ, and a position keeps its color on every card. The % after a name is that member's confidence: what they stated, or else the chair's estimate from how firmly they argued.
 - **Agreement and consensus.** Each pair of members gets an agreement score: 100 means the same recommendation for the same reasons, about 50 means partial overlap, and 0 means opposed. Consensus is the average over every pair. As a rough guide, 80 or more is broad agreement, 50–80 is partial, and under 50 is a real split. The number after it is the change since the previous map.
-- **moved** (in the cards) and **changed** (in *How the meeting evolved*) mark a member who took a different position than at the previous map. Read that member's turn: what changed their mind is often the most useful part of the meeting.
+- **Position record: exact or estimate.** When every member ends every turn with a line such as `Answer: B` (a multiple-choice question; ask for it in the dilemma), the record counts those letters, so its counts are exact and marked *exact*. Otherwise it counts the positions in the chair's maps, so it is an estimate like the rest of the card, and marked *estimate*. Either way it stands beside the consensus, which is always the chair's estimate.
+- **switched** marks a member who took a different position than at the previous stage. *To the position most others held* means they moved to the position most of the other members held the stage before. That records the switch, not its cause: models also change their answers with nobody to follow. Read that member's turn: what changed their mind is often the most useful part of the meeting.
 - **Agreement with the decision** (final card only) shows how closely each member's final position matches the conclusion, from 100 (fully) to 0 (opposed). Before acting on the decision, read the closing statement of anyone who scores low: they are telling you what the decision may have missed.
 - **High consensus is not proof.** AI models tend to give way to one another, so a quick rise in consensus can be politeness rather than persuasion. Look at whether someone moved because of an argument or a fact, or simply fell in line. A split that lasts to the end is useful too: it shows where the decision rests on your own judgment.
 

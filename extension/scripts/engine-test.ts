@@ -22,6 +22,7 @@ import { fitOf, parsePullName, prettyModelName, quantOf } from '../src/shared/mo
 import { withoutDuplicates } from '../src/providers/registry';
 import { displayTitle, initials, seatName, shortTitle } from '../src/shared/util';
 import { meetingToMarkdown } from '../src/meeting/minutes';
+import { answerLetter, countText, participantName, positionRecord, recordSummary, switchText } from '../src/shared/record';
 import { argsOf, missingArg, parse, suggestions, type Command } from '../webview/commands';
 import { MeetingSession } from '../src/meeting/session';
 import { TurnAborted, TurnError, type TurnRequest, type TurnResult } from '../src/providers/types';
@@ -189,7 +190,122 @@ const stagesOf = (m: Meeting) => (m.alignment ?? []).map((x) => x.stage);
 const seq = (calls: Call[]) => calls.filter((c) => c.name !== 'analyst').map((c) => `${c.name}:${c.kind}`);
 const kinds = (m: Meeting) => m.messages.map((x) => x.kind);
 
+/** A meeting with the given turns, for the position record: [name, round or 'closing', text, blind?]. */
+function recordMeeting(turns: [string, number | 'closing', string, boolean?][]): Meeting {
+  const m = createMeeting({ userName: 'Sam', providers, rounds: 2, agenda: 'Which option?' });
+  m.participants.filter((p) => p.kind === 'ai').forEach((p, i) => (p.name = ['Ada', 'Max', 'Nova'][i]));
+  const id = (n: string) => m.participants.find((p) => p.name === n)!.id;
+  m.messages = turns.map(([n, r, text, blind], i) => ({
+    id: `m${i}`,
+    speakerId: id(n),
+    kind: r === 'closing' ? 'closing' : 'speech',
+    text,
+    round: r === 'closing' ? 2 : r,
+    ts: i,
+    blind,
+  }));
+  m.round = 2;
+  m.status = 'active';
+  return m;
+}
+
+/** A map snapshot in which each named member holds a group ("G1", "G2"; null: no position). */
+function snap(m: Meeting, stage: string, groups: Record<string, string | null>): NonNullable<Meeting['alignment']>[number] {
+  const id = (n: string) => m.participants.find((p) => p.name === n)!.id;
+  return {
+    stage,
+    round: stage === 'final' ? m.round : Number(stage.slice(1)),
+    ts: 0,
+    analystId: id('Ada'),
+    groups: [{ key: 'G1', label: 'Ship now' }, { key: 'G2', label: 'Wait a month' }],
+    positions: Object.entries(groups).map(([n, g]) => ({ participantId: id(n), group: g, stance: '' })),
+    agreement: [],
+    summary: '',
+  };
+}
+
 const tests: [string, () => Promise<void>][] = [
+  [
+    'position record: reads "Answer: X" only where the letter ends a line; the last one wins',
+    async () => {
+      assert.equal(answerLetter('I lean B.\n\nAnswer: C'), 'C');
+      assert.equal(answerLetter('**Answer:** (D)'), 'D');
+      assert.equal(answerLetter('Final answer: [J].'), 'J');
+      assert.equal(answerLetter('Answer: A\nOn reflection...\nANSWER: B'), 'B');
+      assert.equal(answerLetter('Answer: I think it is B'), undefined, 'a sentence is not an answer line');
+      assert.equal(answerLetter('The answer is B'), undefined);
+      assert.equal(answerLetter('Answer: K'), undefined, 'only A to J');
+      assert.equal(answerLetter('Peer-reviewed sources are key. Answer: B'), 'B', 'at the end of a sentence, as models often write it');
+      assert.equal(answerLetter('I go with Saturn.\nAnswer: Saturn'), undefined, 'a name is not a letter');
+      assert.equal(answerLetter('My answer: B, though I may change it.'), undefined, 'the letter must end the line');
+    },
+  ],
+  [
+    'position record: exact counts from the answer letters, switches and the majority they moved to',
+    async () => {
+      const m = recordMeeting([
+        ['Ada', 1, 'Answer: A', true],
+        ['Max', 1, 'Answer: B', true],
+        ['Nova', 1, 'Answer: B', true],
+        ['Sam', 2, 'I have no letter, just a remark.'],
+        ['Ada', 2, 'Convinced.\nAnswer: B'],
+        ['Max', 2, 'Answer: C'],
+        ['Nova', 2, 'Answer: B'],
+        ['Ada', 'closing', 'Answer: B'],
+        ['Max', 'closing', 'Answer: B'],
+        ['Nova', 'closing', 'Answer: B'],
+      ]);
+      const rec = positionRecord(m)!;
+      assert.equal(rec.source, 'letters', "the host's remark without a letter doesn't matter");
+      assert.deepEqual(rec.stages.map((s) => s.stage), ['r1', 'r2', 'final']);
+      assert.equal(rec.stages[0].blind, true);
+      assert.equal(countText(rec.stages[0], rec.source), '2 of 3 answered B');
+      const [ada, max] = rec.stages[1].switches;
+      assert.equal(ada.towardMajority, true, 'both others answered B in round 1');
+      assert.equal(max.towardMajority, undefined, 'the others split A and B in round 1');
+      assert.equal(ada.messageId, 'm4');
+      assert.equal(countText(rec.stages[1], rec.source), '2 of 3 answered B');
+      assert.equal(rec.stages[2].switches[0].towardMajority, true, 'Max back to B, which both others gave in round 2');
+      const name = participantName(m);
+      assert.equal(switchText(ada, rec, name), 'Ada switched from A to B in round 2, the answer most others gave in round 1.');
+      assert.equal(recordSummary(rec), 'all 3 answered B · 3 switches: 2 in round 2, 1 in the closing statements');
+      const md = meetingToMarkdown(m);
+      assert.match(md, /## Position record\n\n\*Exact: counted from the answer letters\.\*/);
+      assert.match(md, /\| Round 1 \(blind\) \| 2 of 3 answered B \| — \|/);
+      assert.match(md, /\| Max \| B \| C \| B \|/);
+      assert.doesNotMatch(md, /conform/i);
+    },
+  ],
+  [
+    "position record: without a letter in every AI turn it falls back to the chair's maps, marked as an estimate",
+    async () => {
+      const m = recordMeeting([
+        ['Ada', 1, 'Answer: A'],
+        ['Max', 1, 'We should wait.'],
+        ['Nova', 1, 'Answer: B'],
+        ['Ada', 2, 'Still shipping.'],
+        ['Max', 2, 'Fine, ship it.'],
+        ['Nova', 2, 'Ship.'],
+      ]);
+      assert.equal(positionRecord(m), undefined, 'no letters and no maps: nothing to record');
+      assert.doesNotMatch(meetingToMarkdown(m), /Position record/);
+      m.alignment = [
+        snap(m, 'r1', { Ada: 'G1', Max: 'G2', Nova: null }),
+        { ...snap(m, 'r2', {}), error: 'failed' },
+        snap(m, 'final', { Ada: 'G1', Max: 'G1', Nova: 'G1' }),
+      ];
+      const rec = positionRecord(m)!;
+      assert.equal(rec.source, 'map');
+      assert.deepEqual(rec.stages.map((s) => s.stage), ['r1', 'final'], 'a failed map is left out');
+      assert.equal(countText(rec.stages[0], rec.source), 'the two hold different positions', 'Nova had no position');
+      assert.equal(countText(rec.stages[1], rec.source), 'all 3 hold the same position');
+      const [sw] = rec.stages[1].switches;
+      assert.equal(sw.towardMajority, true, 'Ada was the only other member with a position in round 1');
+      assert.equal(switchText(sw, rec, participantName(m)), 'Max switched from Wait a month to Ship now in the closing statement, the position most others held in round 1.');
+      assert.equal(recordSummary(rec), 'all 3 hold the same position · 1 switched in the closing statements');
+      assert.match(meetingToMarkdown(m), /\*The chair’s estimate, from its map\. Check it against the turns\.\*/);
+    },
+  ],
   [
     'blind round: nobody sees another answer in round 1; round 2 sees them all, marked blind',
     async () => {

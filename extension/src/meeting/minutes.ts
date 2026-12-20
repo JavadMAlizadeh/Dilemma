@@ -1,4 +1,5 @@
 import { PROVIDER_META } from '../shared/presets';
+import { countText, participantName, positionRecord, recordStageName, sourceText, switchText } from '../shared/record';
 import type { AlignmentSnapshot, Meeting, Participant } from '../shared/types';
 import { chairOf, displayTitle } from './prompts';
 
@@ -60,6 +61,36 @@ function alignmentSection(m: Meeting, byId: Map<string, Participant>): string[] 
   return out;
 }
 
+/** Position record: how many held the same position at each stage, and who switched. */
+function recordSection(m: Meeting): string[] {
+  const rec = positionRecord(m);
+  if (!rec) return [];
+  const name = participantName(m);
+  const out: string[] = ['## Position record', ''];
+  out.push(
+    `*${sourceText(rec.source).replace(/^./, (c) => c.toUpperCase())}.${rec.source === 'map' ? ' Check it against the turns.' : ''}*`,
+    '',
+    '| Stage | Held | Switched |',
+    '|---|---|---|',
+  );
+  for (const s of rec.stages) {
+    const stage = `${recordStageName(s.stage)}${s.blind ? ' (blind)' : ''}`;
+    const switched = s.switches.map((x) => switchText(x, rec, name)).join(' ');
+    out.push(`| ${cell(stage)} | ${cell(countText(s, rec.source))} | ${cell(switched || '—')} |`);
+  }
+  out.push('');
+  if (rec.source === 'letters') {
+    const people = m.participants.filter((p) => rec.stages.some((s) => s.positions.some((x) => x.participantId === p.id)));
+    out.push(`| Participant | ${rec.stages.map((s) => recordStageName(s.stage)).join(' | ')} |`, `|---|${rec.stages.map(() => '---').join('|')}|`);
+    for (const p of people) {
+      const cells = rec.stages.map((s) => s.positions.find((x) => x.participantId === p.id)?.label ?? '—');
+      out.push(`| ${cell(p.name)} | ${cells.join(' | ')} |`);
+    }
+    out.push('');
+  }
+  return out;
+}
+
 /** The meeting as a Markdown document: setup, conclusion and full transcript. */
 export function meetingToMarkdown(m: Meeting): string {
   const out: string[] = [];
@@ -84,6 +115,7 @@ export function meetingToMarkdown(m: Meeting): string {
   }
 
   out.push(...alignmentSection(m, byId));
+  out.push(...recordSection(m));
 
   out.push('## Transcript', '');
   for (const msg of m.messages) {
