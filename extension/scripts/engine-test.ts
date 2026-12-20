@@ -66,14 +66,19 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** What the fake analyst answers: everyone apart in round 1, everyone together at the end. */
-function fakeAnalysis(prompt: string, names: string[]): string {
+/**
+ * What the fake analyst answers: everyone apart in round 1, everyone together at the end.
+ * r1 overrides round 1: each named participant's group (the host included, when named).
+ */
+function fakeAnalysis(prompt: string, names: string[], r1?: Record<string, string | null>): string {
   const final = prompt.includes('Map the final positions');
+  const round1 = prompt.includes('end of round 1');
   const [a, b, c] = names;
-  const groupOf = (n: string) => (final || n !== c ? 'G1' : 'G2');
+  const groupOf = (n: string) => (round1 && r1 ? (r1[n] ?? null) : final || n !== c ? 'G1' : 'G2');
+  const who = round1 && r1 ? Object.keys(r1) : names;
   return '```json\n' + JSON.stringify({
     groups: [{ key: 'G1', label: 'Option A' }, { key: 'G2', label: 'Option B' }],
-    positions: names.map((n) => ({ name: n, group: groupOf(n), stance: `${n} on ${groupOf(n)}`, confidence: 70 })),
+    positions: who.map((n) => ({ name: n, group: groupOf(n), stance: `${n} on ${groupOf(n)}`, confidence: 70 })),
     agreement: [
       { a, b, score: 80 },
       { a, b: c, score: final ? 70 : 20 },
@@ -94,6 +99,10 @@ function setup(
     alignment?: boolean;
     /** Blind first round; off by default, so the other tests cover the in-turn mode. */
     blind?: boolean;
+    /** Offer to skip the discussion when the blind answers agree; off by default. */
+    skip?: boolean;
+    /** The fake analyst's groups for round 1, by name (see fakeAnalysis). */
+    r1?: Record<string, string | null>;
     /** A new session for this meeting, as after a VS Code reload; its settings are kept. */
     meeting?: Meeting;
   } = {},
@@ -106,6 +115,7 @@ function setup(
     meeting.settings.closingStatements = opts.closing ?? true;
     meeting.settings.trackAlignment = opts.alignment ?? false;
     meeting.settings.blindFirstRound = opts.blind ?? false;
+    meeting.settings.skipWhenAgreed = opts.skip ?? false;
   }
   const calls: Call[] = [];
   const prompts: string[] = [];
@@ -122,7 +132,7 @@ function setup(
           throw new TurnError('analysis failed on purpose');
         }
         await sleep(delay, req.signal);
-        return { text: fakeAnalysis(req.prompt, names), model: 'fake' };
+        return { text: fakeAnalysis(req.prompt, names, opts.r1), model: 'fake' };
       }
       const name = /^You are ([^,.]+)/.exec(req.systemPrompt)?.[1] ?? '?';
       const kind = kindOf(req.prompt);
@@ -290,6 +300,140 @@ const tests: [string, () => Promise<void>][] = [
       assert.ok(seq(again.calls).every((c) => c.endsWith(':blind')));
       for (const p of again.prompts) assert.ok(!p.includes('Hello from'));
       assert.equal(m.messages.filter((x) => x.round === 1 && x.kind === 'speech' && x.blind).length, 3);
+    },
+  ],
+  [
+    'skip: when all blind answers agree, the meeting stops and offers to go straight to the conclusion',
+    async () => {
+      const agree = { Ada: 'G1', Max: 'G1', Nova: 'G1' };
+      const { meeting, session, calls } = setup({ rounds: 2, closing: true, blind: true, alignment: true, skip: true, r1: agree });
+      session.start();
+      const s = await idle(session);
+      assert.deepEqual(seq(calls), ['Ada:blind', 'Max:blind', 'Nova:blind'], 'no round 2 before the human picks, even on autopilot');
+      assert.deepEqual(s.skipOffer, { position: 'Option A', count: 3 });
+      assert.equal(s.awaitingUser, true);
+      assert.equal(meeting.status, 'active');
+      session.skipToConclusion();
+      await settled(session);
+      assert.deepEqual(seq(calls), ['Ada:blind', 'Max:blind', 'Nova:blind', 'Ada:conclusion'], 'no discussion and no closing statements');
+      assert.equal(meeting.status, 'concluded');
+      assert.ok(meeting.messages.some((x) => x.kind === 'system' && x.text === 'Discussion skipped: all 3 gave the same answer in the blind round'));
+      assert.equal(session.state.skipOffer, undefined);
+      assert.match(meetingToMarkdown(meeting), /Discussion skipped/);
+    },
+  ],
+  [
+    'skip: Discuss anyway (Continue) starts round 2 and the offer goes',
+    async () => {
+      const { session, calls } = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true, r1: { Ada: 'G1', Max: 'G1', Nova: 'G1' } });
+      session.start();
+      assert.ok((await idle(session)).skipOffer);
+      session.continue();
+      const s = await settled(session);
+      assert.equal(s.skipOffer, undefined);
+      assert.deepEqual(seq(calls), ['Ada:blind', 'Max:blind', 'Nova:blind', 'Ada:speech', 'Max:speech', 'Nova:speech', 'Ada:conclusion']);
+      session.skipToConclusion();
+      assert.equal(seq(calls).length, 7, 'a declined offer cannot be taken later');
+    },
+  ],
+  [
+    'skip: a remark from the human declines the offer; the room discusses it',
+    async () => {
+      const { meeting, session, calls } = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true, pause: true, r1: { Ada: 'G1', Max: 'G1', Nova: 'G1' } });
+      session.start();
+      session.continue();
+      assert.ok((await idle(session)).skipOffer);
+      session.say('But what about the cost?');
+      await idle(session);
+      assert.deepEqual(seq(calls).slice(3), ['Ada:speech', 'Max:speech', 'Nova:speech']);
+      assert.equal(meeting.round, 2);
+    },
+  ],
+  [
+    'skip: no offer when the blind answers differ; the meeting runs on as before',
+    async () => {
+      const { session, calls } = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true });
+      session.start();
+      const s = await settled(session);
+      assert.equal(s.skipOffer, undefined);
+      assert.deepEqual(seq(calls), ['Ada:blind', 'Max:blind', 'Nova:blind', 'Ada:speech', 'Max:speech', 'Nova:speech', 'Ada:conclusion']);
+    },
+  ],
+  [
+    'skip: the host\'s blind answer counts; a different one means no offer',
+    async () => {
+      for (const [sam, offered] of [['G1', true], ['G2', false]] as const) {
+        const { session } = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true, pause: true, r1: { Ada: 'G1', Max: 'G1', Nova: 'G1', Sam: sam } });
+        session.start();
+        session.say('My answer');
+        const s = await settled(session);
+        assert.deepEqual(s.skipOffer, offered ? { position: 'Option A', count: 4 } : undefined, `host in ${sam}`);
+      }
+    },
+  ],
+  [
+    'skip: off, without the map, or after a failed map, nothing waits and nothing is offered',
+    async () => {
+      const agree = { Ada: 'G1', Max: 'G1', Nova: 'G1' };
+      for (const opts of [
+        { skip: false, alignment: true },
+        { skip: true, alignment: false },
+        { skip: true, alignment: true, failOnce: [{ name: 'analyst', kind: '1' }] },
+      ]) {
+        const { session, calls } = setup({ rounds: 2, closing: false, blind: true, r1: agree, ...opts });
+        session.start();
+        const s = await settled(session);
+        assert.equal(s.skipOffer, undefined, JSON.stringify(opts));
+        assert.equal(seq(calls).length, 7, JSON.stringify(opts));
+      }
+    },
+  ],
+  [
+    'skip: a member who sits out the blind round, or a failed blind turn, means no offer',
+    async () => {
+      const agree = { Ada: 'G1', Max: 'G1', Nova: 'G1' };
+      const failed = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true, r1: agree, failOnce: [{ name: 'Max', kind: 'blind' }] });
+      failed.session.start();
+      await idle(failed.session);
+      failed.session.continue();
+      assert.equal((await settled(failed.session)).skipOffer, undefined);
+      // Two who answered and agree still get the offer when the third sits out.
+      const muted = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true, r1: { Ada: 'G1', Max: 'G1' } });
+      muted.session.setMuted(muted.meeting.participants.find((p) => p.name === 'Nova')!.id, true);
+      muted.session.start();
+      assert.deepEqual((await idle(muted.session)).skipOffer, { position: 'Option A', count: 2 });
+    },
+  ],
+  [
+    'skip: a remark typed while round 1 is being mapped goes first, and no offer is made',
+    async () => {
+      const { session, calls } = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true, delay: 20, r1: { Ada: 'G1', Max: 'G1', Nova: 'G1' } });
+      session.start();
+      while (!calls.some((c) => c.name === 'analyst')) await new Promise((r) => setTimeout(r, 2));
+      session.say('Wait, consider the cost');
+      const s = await settled(session);
+      assert.equal(s.skipOffer, undefined);
+      assert.deepEqual(seq(calls).slice(3, 6), ['Ada:speech', 'Max:speech', 'Nova:speech']);
+    },
+  ],
+  [
+    'skip: the offer stands again after a reload',
+    async () => {
+      const first = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true, r1: { Ada: 'G1', Max: 'G1', Nova: 'G1' } });
+      first.session.start();
+      assert.ok((await settled(first.session)).skipOffer);
+      first.session.dispose();
+      const again = setup({ meeting: first.meeting });
+      assert.deepEqual(again.session.state.skipOffer, { position: 'Option A', count: 3 });
+      again.session.skipToConclusion();
+      await idle(again.session);
+      assert.deepEqual(seq(again.calls), ['Ada:conclusion']);
+    },
+  ],
+  [
+    'skip: new meetings default to it',
+    async () => {
+      assert.equal(createMeeting({ userName: 'Sam', providers, rounds: 3 }).settings.skipWhenAgreed, true);
     },
   ],
   [

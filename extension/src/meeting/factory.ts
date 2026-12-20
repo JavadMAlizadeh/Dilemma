@@ -14,6 +14,7 @@ export function defaultSettings(rounds: number): MeetingSettings {
     workspaceAccess: false,
     trackAlignment: true,
     blindFirstRound: true,
+    skipWhenAgreed: true,
   };
 }
 

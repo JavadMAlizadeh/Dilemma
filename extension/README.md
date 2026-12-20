@@ -137,7 +137,7 @@ Each section of the old setup has one icon in the bottom row, which opens its wi
 | --- | --- | --- |
 | 📎 | **Attachments and folders** | Attach files, share a folder that invitees may open and search (read-only), or attach the editor selection. |
 | 👥 | **Invitees** | You (your name, role and stake) and every invitee, plus **Invite another**. The flask button asks an invitee to introduce themselves, a quick way to check its model works. |
-| ⚙ | **How the meeting runs** | Discussion rounds, answer length (brief, standard, detailed), speaking order, who writes the conclusion, the floor after each round, a blind first round, closing statements, alignment maps, reading this workspace, the title and the background. |
+| ⚙ | **How the meeting runs** | Discussion rounds, answer length (brief, standard, detailed), speaking order, who writes the conclusion, the floor after each round, a blind first round, skipping the discussion when all agree, closing statements, alignment maps, reading this workspace, the title and the background. |
 | 🔌 | **Providers** | Sign in or out, remove a provider, **Add provider**, **Re-check**. |
 
 Next to the icons, **Floor / Auto** switches between waiting for you after each round and running to the conclusion on its own.
@@ -158,7 +158,7 @@ Type `/` for the command menu. It completes command names, then each argument (p
 | `/rounds <n>`, `/length`, `/order`, `/chair` | How the meeting runs; these work during the meeting too |
 | `/floor`, `/blind`, `/closing`, `/automap`, `/workspace` `[on\|off]` | Toggles; without an argument they flip (`/blind` only before the meeting starts) |
 | `/attach`, `/folder`, `/selection` | Add files, a folder, the editor selection |
-| `/ask`, `/mute`, `/unmute`, `/continue`, `/pause`, `/stop`, `/conclude`, `/retry`, `/reopen` | Run the meeting |
+| `/ask`, `/mute`, `/unmute`, `/continue`, `/pause`, `/stop`, `/skip`, `/conclude`, `/retry`, `/reopen` | Run the meeting |
 | `/map`, `/align` | Map stages that have no alignment map; jump to the latest one |
 | `/models` | Download open models and run them on this computer |
 | `/new`, `/history`, `/export`, `/duplicate`, `/copy`, `/providers`, `/help` | Everything else |
@@ -168,6 +168,7 @@ Up and Down in an empty composer walk through what you sent.
 ### <a name="in-the-meeting" href="#in-the-meeting"><img src="assets/icons/room.svg" width="24" height="24" alt="" align="absmiddle" /></a> In the meeting
 
 - Round 1 is blind: every invitee gives an opening position without seeing anyone else's, so nobody just echoes whoever spoke first. If you take the floor between rounds, the meeting asks for your own answer first (or **Skip my answer**); nobody sees it until everyone has answered. From round 2 everyone sees every answer, marked *blind*, and the discussion starts. A remark or `@mention` during round 1 is heard once the blind answers are in. To have invitees speak in turn from the start, as in Dilemma 1.0, turn off **Blind first round** in **How the meeting runs** (or `/blind off`) before you start.
+- If everyone, you included when you answered, gives the same answer in the blind round, the meeting stops and offers **Skip to the conclusion**: the chair writes it straight away, with no discussion and no closing statements, which saves most of the meeting's calls. **Discuss anyway** (or anything you write) starts round 2 as usual. Whether the answers match is the chair's reading of round 1 in its alignment map, an estimate, so the offer needs the alignment maps on. Members who agree can still share a mistake, so the choice stays yours. Turn off **Skip the discussion when all agree** in **How the meeting runs** before you start to always hold the discussion.
 - Speak at any time. A remark you send while someone is talking is queued above the composer and heard as soon as they finish. Files you attach go with your remark, and every invitee sees them from then on.
 - Write `@name` to put a question to one invitee; they answer next, in place of their regular turn that round. With seat names, `@Opus 5.5` or the full name works, and `@Claude` asks every Claude invitee. Clicking an invitee's chip opens their card, where **Give the floor** lets them speak next.
 - Mute an invitee (the speaker icon on their card, or `/mute`) and they sit out the rounds and closing statements until you unmute them; for example, mute Claude for round 2 and unmute it before round 3. Muting takes effect at once, unmuting from the next round. A muted invitee still answers when you `@mention` them or give them the floor, and the chair still writes the conclusion.

@@ -118,6 +118,12 @@ export interface MeetingSettings {
    * in-turn behaviour of 1.0.x; new and stored meetings always have it (defaultSettings).
    */
   blindFirstRound?: boolean;
+  /**
+   * When everyone gave the same answer in the blind round (by the chair's map of round 1), the meeting
+   * stops and offers to skip the discussion and go straight to the conclusion; the human can still
+   * start the discussion. Needs blindFirstRound and trackAlignment. Optional for the same reason.
+   */
+  skipWhenAgreed?: boolean;
 }
 
 export type MessageKind = 'speech' | 'closing' | 'conclusion' | 'system' | 'error';
@@ -247,6 +253,11 @@ export interface SessionState {
   analyzing: string[];
   /** Round 1 is blind and waits for the human's own answer (or Continue, to skip it). */
   blindAnswerDue: boolean;
+  /**
+   * Everyone answered the blind round alike: the meeting offers to skip the discussion. The position
+   * they share, in the chair's words (its map of round 1, an estimate).
+   */
+  skipOffer?: { position: string; count: number };
 }
 
 export interface LiveTurn {
@@ -433,6 +444,8 @@ export type WebviewToHost =
   | { type: 'pause' }
   | { type: 'stop' }
   | { type: 'conclude' }
+  /** Take the offer to skip the discussion (everyone answered the blind round alike). */
+  | { type: 'skipToConclusion' }
   | { type: 'ask'; participantId: string }
   | { type: 'mute'; participantId: string; muted: boolean }
   | { type: 'retry'; messageId: string }

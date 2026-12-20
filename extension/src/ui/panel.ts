@@ -148,6 +148,7 @@ function applyDraft(target: Meeting, src: Meeting): void {
       workspaceAccess: !!s.workspaceAccess,
       trackAlignment: s.trackAlignment !== false,
       blindFirstRound: s.blindFirstRound !== false,
+      skipWhenAgreed: s.skipWhenAgreed !== false,
     };
   }
 }
@@ -456,6 +457,9 @@ export class MeetingView implements vscode.WebviewViewProvider, vscode.Disposabl
         return;
       case 'conclude':
         session.conclude();
+        return;
+      case 'skipToConclusion':
+        session.skipToConclusion();
         return;
       case 'ask':
         session.ask(msg.participantId);

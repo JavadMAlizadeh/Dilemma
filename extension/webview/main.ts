@@ -1012,6 +1012,13 @@ const COMMANDS: Command[] = [
   { name: 'continue', group: 'In the meeting', desc: 'Resume, or start the next round', available: started, run: () => void post({ type: 'continue' }) },
   { name: 'pause', group: 'In the meeting', desc: 'Stop after the current speaker', available: started, run: () => void post({ type: 'pause' }) },
   { name: 'stop', group: 'In the meeting', desc: 'Cut the current speaker off now (Esc)', available: started, run: () => void post({ type: 'stop' }) },
+  {
+    name: 'skip',
+    group: 'In the meeting',
+    desc: 'Everyone answered the blind round alike: skip the discussion, go to the conclusion',
+    available: () => !!session?.skipOffer,
+    run: () => void post({ type: 'skipToConclusion' }),
+  },
   { name: 'conclude', group: 'In the meeting', desc: 'Closing statements, then the conclusion', available: started, run: () => void post({ type: 'conclude' }) },
   {
     name: 'retry',
@@ -1426,7 +1433,17 @@ function renderActivity(): void {
     if (spinTimer) clearInterval(spinTimer);
     spinTimer = 0;
     els.activity.replaceChildren(
-      h('span', { class: 'act-hint' }, paused ? 'paused' : s.pauseRequested ? 'pausing after this speaker' : ''),
+      h(
+        'span',
+        { class: 'act-hint' },
+        paused
+          ? 'paused'
+          : s.pauseRequested
+            ? 'pausing after this speaker'
+            : !s.speakingId && (s.analyzing ?? []).includes('r1') && meeting.settings.skipWhenAgreed && meeting.round === 1
+              ? 'mapping the blind answers'
+              : '',
+      ),
       h(
         'span',
         { class: 'act-actions' },
@@ -1509,6 +1526,20 @@ function floorBar(): { actions: HTMLElement[]; hint?: string } | undefined {
       hint: 'blind round: your answer first',
       actions: [
         link('Skip my answer', "Let the invitees answer without yours; they still don't see each other's answers in round 1", () => post({ type: 'continue' })),
+      ],
+    };
+  }
+  if (s.skipOffer) {
+    const { position, count } = s.skipOffer;
+    return {
+      hint: `${count === 2 ? 'both' : `all ${count}`} answered alike: ${truncate(position, 48)}`,
+      actions: [
+        link(
+          'Skip to the conclusion',
+          `By the chair's map, ${count === 2 ? 'both' : `all ${count}`} gave the same answer in the blind round ("${position}"). The chair writes the conclusion now, without discussion or closing statements. Agreement is not proof: members can share a mistake.`,
+          () => post({ type: 'skipToConclusion' }),
+        ),
+        link('Discuss anyway', `Start round ${m.round + 1}: everyone sees the blind answers and discusses them`, () => post({ type: 'continue' })),
       ],
     };
   }
@@ -2211,6 +2242,17 @@ function settingsPop(): HTMLElement[] {
             "In round 1 everyone answers without seeing anyone else's answer; you give yours first if you take the floor. Then all answers are shown and the discussion starts. Off: invitees speak in turn and see the earlier answers.",
             !!s.blindFirstRound,
             (v) => setSettings({ blindFirstRound: v }),
+          )
+        : null,
+      draft
+        ? toggle(
+            'Skip the discussion when all agree',
+            s.blindFirstRound && s.trackAlignment
+              ? "If everyone gives the same answer in the blind round (by the chair's map of it), the meeting offers to go straight to the conclusion. You can still start the discussion. Agreement is not proof: members can share a mistake."
+              : 'Needs the blind first round and the alignment map after each round.',
+            !!s.skipWhenAgreed && !!s.blindFirstRound && s.trackAlignment,
+            (v) => setSettings({ skipWhenAgreed: v }),
+            !s.blindFirstRound || !s.trackAlignment,
           )
         : null,
       toggle('Closing statements', 'Before the conclusion, each invitee states a final recommendation and how confident they are.', s.closingStatements, (v) =>

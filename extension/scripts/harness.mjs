@@ -139,7 +139,7 @@ const base = {
   attachments: [{ name: 'docs/architecture.md', path: '/x/docs/architecture.md', content: '...' }],
   folders: [],
   participants,
-  settings: { rounds: 3, responseLength: 'standard', turnOrder: 'fixed', pauseAfterRound: true, closingStatements: true, chairId: 'p-ada', workspaceAccess: false, trackAlignment: true, blindFirstRound: true },
+  settings: { rounds: 3, responseLength: 'standard', turnOrder: 'fixed', pauseAfterRound: true, closingStatements: true, chairId: 'p-ada', workspaceAccess: false, trackAlignment: true, blindFirstRound: true, skipWhenAgreed: true },
   messages: [],
   status: 'draft',
   round: 0,
@@ -302,6 +302,33 @@ const scenarios = {
     init: {
       type: 'init', meeting: { ...meetingRoom, round: 1, messages: blindRound }, providers, presets, hasWorkspace: true,
       state: { phase: 'discussion', running: false, queue: [], awaitingUser: true, pauseRequested: false, pendingUser: [], plannedRoundsDone: false, analyzing: [], blindAnswerDue: false },
+    },
+    after: [],
+  },
+  // Everyone answered the blind round alike (by the chair's map): the offer to skip the discussion.
+  'skip-offer': {
+    init: {
+      type: 'init',
+      meeting: {
+        ...meetingRoom, round: 1,
+        messages: blindRound.slice(0, 4).concat([msg('p-nova', 'speech', 'TypeScript. Rust would only pay off at a scale we are years from; ship first.', { blind: true })]),
+        alignment: [{
+          stage: 'r1', round: 1, ts: 1, analystId: 'p-ada', groups: [G.ts],
+          positions: [pos('you', 'G1', 'TypeScript for the deadline', undefined), pos('p-ada', 'G1', 'TypeScript unless a hard latency target appears', 65), pos('p-max', 'G1', 'TypeScript; Rust adds 2–4 weeks', 75), pos('p-nova', 'G1', 'TypeScript; Rust pays off only at scale', 70)],
+          agreement: [pair('p-ada', 'p-max', 86), pair('p-ada', 'p-nova', 80), pair('p-max', 'p-nova', 78)], consensus: 81,
+          summary: 'Everyone starts in TypeScript; nobody named a hard latency target.',
+        }],
+      },
+      providers, presets, hasWorkspace: true,
+      state: { phase: 'discussion', running: false, queue: [], awaitingUser: true, pauseRequested: false, pendingUser: [], plannedRoundsDone: false, analyzing: [], blindAnswerDue: false, skipOffer: { position: G.ts.label, count: 4 } },
+    },
+    after: [],
+  },
+  // The blind round is over and the chair maps it, to see whether everyone agreed.
+  'skip-mapping': {
+    init: {
+      type: 'init', meeting: { ...meetingRoom, round: 1, messages: blindRound }, providers, presets, hasWorkspace: true,
+      state: { phase: 'discussion', running: true, queue: [], awaitingUser: false, pauseRequested: false, pendingUser: [], plannedRoundsDone: false, analyzing: ['r1'], blindAnswerDue: false },
     },
     after: [],
   },

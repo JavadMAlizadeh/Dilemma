@@ -96,6 +96,12 @@ export class MeetingSession {
   private readonly analyzedAt = new Map<string, number>();
   /** The blind round waits for the human's own answer before any member speaks. */
   private blindAnswerDue = false;
+  /** Everyone answered the blind round alike: the offer to skip the discussion, until the human picks. */
+  private skipOffer?: { position: string; count: number };
+  /** The end of the blind round has been checked for a shared answer (once per meeting). */
+  private skipChecked = false;
+  /** Alignment maps running in the background, by stage, so the skip check can wait for round 1's. */
+  private readonly analysisRuns = new Map<string, Promise<void>>();
 
   constructor(
     public readonly meeting: Meeting,
@@ -110,6 +116,10 @@ export class MeetingSession {
     if (meeting.status === 'active' && this.resumeBlindRound()) {
       const anyAnswer = meeting.messages.some((x) => x.round === 1 && x.blind);
       this.blindAnswerDue = !anyAnswer && meeting.settings.pauseAfterRound && !!humanOf(meeting);
+    } else if (meeting.status === 'active') {
+      // A reload while the offer to skip stood: it stands again, from the stored map of round 1.
+      this.skipChecked = true;
+      if (this.skipCheckDue(true)) this.skipOffer = this.blindAgreement();
     }
   }
 
@@ -148,6 +158,7 @@ export class MeetingSession {
         m.round > m.settings.rounds || (m.round === m.settings.rounds && !this.queue.some((q) => q.kind === 'speech')),
       analyzing: [...this.analyses.keys()],
       blindAnswerDue: this.blindAnswerDue && !this.running && m.status === 'active',
+      skipOffer: !this.running && m.status === 'active' ? this.skipOffer : undefined,
     };
   }
 
@@ -164,6 +175,8 @@ export class MeetingSession {
     this.clearAlignment();
     this.phase = 'discussion';
     this.queue = [];
+    this.skipChecked = false;
+    this.skipOffer = undefined;
     this.startRound();
     if (this.queue.some((q) => q.blind) && m.settings.pauseAfterRound && humanOf(m)) {
       // The human answers first, before any member's answer can be seen; Continue skips it.
@@ -230,6 +243,7 @@ export class MeetingSession {
       if (typeof s.closingStatements === 'boolean') next.closingStatements = s.closingStatements;
       if (typeof s.trackAlignment === 'boolean') next.trackAlignment = s.trackAlignment;
       if (typeof s.blindFirstRound === 'boolean') next.blindFirstRound = s.blindFirstRound;
+      if (typeof s.skipWhenAgreed === 'boolean') next.skipWhenAgreed = s.skipWhenAgreed;
       if (typeof s.workspaceAccess === 'boolean') next.workspaceAccess = s.workspaceAccess;
       if (typeof s.chairId === 'string' && aiParticipants(m).some((p) => p.id === s.chairId)) next.chairId = s.chairId;
       m.settings = next;
@@ -281,6 +295,23 @@ export class MeetingSession {
     }
     if (m.status === 'concluded') this.reopenInternal();
     this.beginClosing();
+    this.changed();
+    void this.pump();
+  }
+
+  /**
+   * Takes the offer to skip the discussion: everyone answered the blind round alike, so the chair writes
+   * the conclusion now. No closing statements: they would repeat the blind answers.
+   */
+  skipToConclusion(): void {
+    const m = this.meeting;
+    const offer = this.skipOffer;
+    if (!offer || this.running || m.status !== 'active' || this.disposed) return;
+    this.skipOffer = undefined;
+    this.awaitingUser = false;
+    this.system(`Discussion skipped: ${offer.count === 2 ? 'both' : `all ${offer.count}`} gave the same answer in the blind round`);
+    this.queue = [];
+    this.queueConclusion();
     this.changed();
     void this.pump();
   }
@@ -350,6 +381,8 @@ export class MeetingSession {
     this.queue = [];
     this.awaitingUser = false;
     this.blindAnswerDue = false;
+    this.skipOffer = undefined;
+    this.skipChecked = false;
     this.changed();
     return true;
   }
@@ -410,6 +443,8 @@ export class MeetingSession {
     if (this.running || this.disposed) return;
     this.running = true;
     this.awaitingUser = false;
+    // Whatever the human did instead (Continue, a remark, Conclude, Give the floor) declines the offer to skip.
+    this.skipOffer = undefined;
     this.emitState();
     try {
       while (!this.disposed) {
@@ -427,6 +462,20 @@ export class MeetingSession {
         const item = this.queue.shift();
         if (!item) {
           if (this.phase === 'discussion') this.requestAlignment(stageOfRound(this.meeting.round));
+          if (!heardHuman && this.skipCheckDue()) {
+            // The blind round is over: wait for the chair's map of it, and offer to skip the discussion
+            // if everyone answered alike. A remark, Pause or Conclude given meanwhile goes first.
+            this.skipChecked = true;
+            await this.analysisRuns.get(stageOfRound(1));
+            if (this.disposed) break;
+            const offer = this.blindAgreement();
+            if (offer && !this.concludeRequested && !this.pauseRequested && !this.pendingUser.length) {
+              this.skipOffer = offer;
+              this.awaitingUser = true;
+              break;
+            }
+            continue;
+          }
           if (heardHuman && this.phase === 'discussion') {
             // The human spoke as the round ended: the room responds.
             if (this.startRound()) {
@@ -542,6 +591,39 @@ export class MeetingSession {
     return i;
   }
 
+  /**
+   * The blind round has just ended (or, on a reload, ended with nothing after it) and may end the
+   * meeting early: the setting and the map are on, round 1 was only the blind answers, every member
+   * not sitting out gave one, and at least two answers came in.
+   */
+  private skipCheckDue(reloaded = false): boolean {
+    const m = this.meeting;
+    const s = m.settings;
+    if (!s.skipWhenAgreed || !s.blindFirstRound || !s.trackAlignment) return false;
+    if ((!reloaded && this.skipChecked) || this.phase !== 'discussion' || m.round !== 1 || this.queue.length) return false;
+    const r1 = m.messages.filter((x) => x.round === 1 && x.kind === 'speech');
+    if (r1.some((x) => !x.blind) || m.messages.some((x) => x.round === 1 && x.kind === 'error')) return false;
+    const answered = new Set(r1.map((x) => x.speakerId));
+    if (!aiParticipants(m).filter((p) => !p.muted).every((p) => answered.has(p.id))) return false;
+    return answered.size >= 2;
+  }
+
+  /**
+   * The position everyone who answered blind shares, by the chair's map of round 1; undefined when
+   * the map is missing or failed, or anyone is in another group or none.
+   */
+  private blindAgreement(): { position: string; count: number } | undefined {
+    const m = this.meeting;
+    const snap = m.alignment?.find((x) => x.stage === stageOfRound(1) && !x.error);
+    if (!snap) return undefined;
+    const answered = [...new Set(m.messages.filter((x) => x.round === 1 && x.kind === 'speech' && x.blind).map((x) => x.speakerId))];
+    const groups = new Set(answered.map((id) => snap.positions.find((x) => x.participantId === id)?.group ?? null));
+    const [key] = [...groups];
+    if (groups.size !== 1 || !key) return undefined;
+    const position = snap.groups.find((g) => g.key === key)?.label ?? key;
+    return { position, count: answered.length };
+  }
+
   private beginClosing(): void {
     this.concludeRequested = false;
     this.pauseRequested = false;
@@ -567,6 +649,7 @@ export class MeetingSession {
   }
 
   private reopenInternal(): void {
+    this.skipOffer = undefined;
     this.meeting.status = 'active';
     this.meeting.conclusion = undefined;
     this.phase = 'discussion';
@@ -699,6 +782,7 @@ export class MeetingSession {
   private clearAlignment(): void {
     for (const a of this.analyses.values()) a.abort();
     this.analyses.clear();
+    this.analysisRuns.clear();
     this.analyzedAt.clear();
     this.meeting.alignment = undefined;
   }
@@ -721,7 +805,11 @@ export class MeetingSession {
     const abort = new AbortController();
     this.analyses.set(stage, abort);
     this.emitState();
-    void this.runAlignment(stage, analyst.id, abort);
+    const run = this.runAlignment(stage, analyst.id, abort);
+    this.analysisRuns.set(stage, run);
+    void run.finally(() => {
+      if (this.analysisRuns.get(stage) === run) this.analysisRuns.delete(stage);
+    });
   }
 
   private async runAlignment(stage: string, analystId: string, abort: AbortController): Promise<void> {

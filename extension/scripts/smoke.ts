@@ -56,7 +56,8 @@ async function main(): Promise<void> {
     providers: infos,
     rounds: 1,
     title: 'Smoke test: Rust or TypeScript?',
-    agenda: 'Should our 3-person startup write the backend of its MVP in Rust or in TypeScript?',
+    // --agenda "..." puts another question on the table, e.g. one everyone answers alike, to see the skip offer.
+    agenda: process.argv.includes('--agenda') ? process.argv[process.argv.indexOf('--agenda') + 1] : 'Should our 3-person startup write the backend of its MVP in Rust or in TypeScript?',
     context: 'Two of us know TypeScript well; one knows some Rust. The MVP must ship in 8 weeks.',
   });
   for (const p of meeting.participants) if (p.provider && CHEAP[p.provider]) Object.assign(p, CHEAP[p.provider]);
@@ -105,6 +106,12 @@ async function main(): Promise<void> {
 
   const finished = new Promise<void>((resolve) =>
     session.on('state', (s) => {
+      // Everyone answered the blind round alike: take the offer and skip to the conclusion.
+      if (s.skipOffer && !s.running) {
+        process.stdout.write(`\n✓ all ${s.skipOffer.count} answered alike ("${s.skipOffer.position}"): skipping the discussion`);
+        setImmediate(() => session.skipToConclusion());
+        return;
+      }
       // Wait for the alignment maps too: they run in the background.
       if (!s.running && !s.analyzing.length && (meeting.status === 'concluded' || s.awaitingUser)) resolve();
     }),
