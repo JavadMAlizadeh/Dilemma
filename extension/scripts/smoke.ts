@@ -11,6 +11,7 @@ import { meetingToMarkdown } from '../src/meeting/minutes';
 import { MeetingSession } from '../src/meeting/session';
 import { OllamaAdapter, ollamaProviderConfig } from '../src/providers/ollama/adapter';
 import { OllamaService } from '../src/providers/ollama/service';
+import { reliabilityGap, reliabilityLabel, reliabilityText } from '../src/shared/reliability';
 import { ProviderRegistry } from '../src/providers/registry';
 import { PARTICIPANT_COLORS, PERSONA_PRESETS } from '../src/shared/presets';
 import type { Logger, ProviderSettings } from '../src/providers/types';
@@ -134,6 +135,8 @@ async function main(): Promise<void> {
         : `alignment ${s.stage}: consensus ${s.consensus} · ${s.groups.map((g) => `${g.label} [${s.positions.filter((x) => x.group === g.key).map((x) => who(x.participantId)).join(', ')}]`).join(' / ')}${s.decision ? ` · decision ${s.decision.map((d) => `${who(d.participantId)} ${d.score}`).join(', ')}` : ''} (${s.model})`,
     );
   }
+  const label = reliabilityLabel(meeting);
+  console.log(label ? `reliability label: ${reliabilityText(label)}` : `reliability label: none (${reliabilityGap(meeting)})`);
   const alignmentOk = snaps.length >= 2 && snaps.every((s) => !s.error);
   console.log('\n' + meetingToMarkdown(meeting));
   // Give fire-and-forget cleanups (Antigravity deletes each turn's conversation) time to finish.

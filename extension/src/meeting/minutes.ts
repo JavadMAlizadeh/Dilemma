@@ -1,5 +1,6 @@
 import { PROVIDER_META } from '../shared/presets';
 import { countText, participantName, positionRecord, recordStageName, sourceText, switchText } from '../shared/record';
+import { RELIABILITY_CAVEAT, RELIABILITY_TESTED, reliabilityLabel, reliabilityText } from '../shared/reliability';
 import type { AlignmentSnapshot, Meeting, Participant } from '../shared/types';
 import { chairOf, displayTitle } from './prompts';
 
@@ -112,6 +113,15 @@ export function meetingToMarkdown(m: Meeting): string {
   if (m.conclusion) {
     const chair = chairOf(m);
     out.push('## Conclusion', '', chair ? `*Written by ${chair.name}.*` : '', '', m.conclusion.trim(), '');
+    const label = reliabilityLabel(m);
+    if (label) {
+      out.push(
+        `**Reliability label.** The chair rated the group's final consensus ${label.consensus}. ${reliabilityText(label)}`,
+        '',
+        `*${RELIABILITY_TESTED} ${RELIABILITY_CAVEAT}*`,
+        '',
+      );
+    }
   }
 
   out.push(...alignmentSection(m, byId));

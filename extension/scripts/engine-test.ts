@@ -23,6 +23,7 @@ import { withoutDuplicates } from '../src/providers/registry';
 import { displayTitle, initials, seatName, shortTitle } from '../src/shared/util';
 import { meetingToMarkdown } from '../src/meeting/minutes';
 import { answerLetter, countText, participantName, positionRecord, recordSummary, switchText } from '../src/shared/record';
+import { bandText, RELIABILITY_CALIBRATION, reliabilityGap, reliabilityLabel, reliabilityText } from '../src/shared/reliability';
 import { argsOf, missingArg, parse, suggestions, type Command } from '../webview/commands';
 import { MeetingSession } from '../src/meeting/session';
 import { TurnAborted, TurnError, type TurnRequest, type TurnResult } from '../src/providers/types';
@@ -304,6 +305,65 @@ const tests: [string, () => Promise<void>][] = [
       assert.equal(switchText(sw, rec, participantName(m)), 'Max switched from Wait a month to Ship now in the closing statement, the position most others held in round 1.');
       assert.equal(recordSummary(rec), 'all 3 hold the same position · 1 switched in the closing statements');
       assert.match(meetingToMarkdown(m), /\*The chair’s estimate, from its map\. Check it against the turns\.\*/);
+    },
+  ],
+  [
+    'reliability label: the bands match the calibration written by benchmark/label_calibration.py',
+    async () => {
+      const file = path.join(__dirname, '..', '..', 'benchmark', 'results', 'main', 'label_calibration.json');
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.equal(saved.source, RELIABILITY_CALIBRATION.source);
+      assert.equal(saved.questions, RELIABILITY_CALIBRATION.questions);
+      assert.equal(saved.cases, RELIABILITY_CALIBRATION.cases);
+      assert.deepEqual(saved.bands, RELIABILITY_CALIBRATION.bands.map((b) => ({ min: b.min, right: b.right, cases: b.cases, low: b.low, high: b.high })));
+      assert.equal(RELIABILITY_CALIBRATION.bands.reduce((n, b) => n + b.cases, 0), RELIABILITY_CALIBRATION.cases);
+    },
+  ],
+  [
+    "reliability label: from the chair's final consensus, only for a multiple-choice meeting of different models",
+    async () => {
+      const m = recordMeeting([
+        ['Ada', 1, 'Answer: A', true],
+        ['Max', 1, 'Answer: B', true],
+        ['Nova', 1, 'Answer: B', true],
+        ['Ada', 2, 'Answer: B'],
+        ['Max', 2, 'Answer: B'],
+        ['Nova', 2, 'Answer: B'],
+      ]);
+      const ais = m.participants.filter((p) => p.kind === 'ai');
+      ais.forEach((p, i) => ((p.provider = (['claude', 'codex', 'antigravity'] as const)[i]), (p.model = '')));
+      m.conclusion = 'Answer: B';
+      m.status = 'concluded';
+      assert.equal(reliabilityGap(m), 'no final map with a consensus');
+      const final = { ...snap(m, 'final', { Ada: 'G1', Max: 'G1', Nova: 'G1' }), consensus: 92 };
+      m.alignment = [final];
+      const label = reliabilityLabel(m)!;
+      assert.equal(label.band.min, 90);
+      assert.equal(label.percent, 97);
+      assert.equal(bandText(label), '90 or more');
+      assert.equal(reliabilityText(label), 'Groups whose chair rated their consensus 90 or more were right in 97% of our tests (507 of 522).');
+      const md = meetingToMarkdown(m);
+      assert.match(md, /\*\*Reliability label\.\*\* The chair rated the group's final consensus 92\. Groups whose chair rated their consensus 90 or more/);
+      assert.match(md, /Not tested on open questions, so never shown for them\./);
+
+      const at = (c: number) => ((final.consensus = c), reliabilityLabel(m)!);
+      assert.equal(bandText(at(89)), '80–89');
+      assert.equal(at(89).percent, 90);
+      assert.equal(bandText(at(80)), '80–89');
+      assert.equal(bandText(at(79)), 'under 80');
+      assert.equal(at(0).percent, 70);
+      assert.equal(bandText(at(100)), '90 or more');
+
+      ais.forEach((p) => ((p.provider = 'claude'), (p.model = 'haiku')));
+      assert.equal(reliabilityGap(m), 'every AI member is the same model', 'copies of one model: the number told nothing');
+      ais[2].model = 'opus';
+      assert.ok(reliabilityLabel(m), 'two different models are enough');
+      m.messages[5].text = 'B, without a letter line';
+      assert.equal(reliabilityGap(m), 'not a multiple-choice question', 'an open question has no answer key');
+      assert.doesNotMatch(meetingToMarkdown(m), /Reliability label/);
+      m.messages[5].text = 'Answer: B';
+      m.alignment = [{ ...final, error: 'failed' }];
+      assert.equal(reliabilityLabel(m), undefined, 'a failed final map gives no label');
     },
   ],
   [

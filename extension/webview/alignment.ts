@@ -14,6 +14,7 @@ import {
   type PositionRecord,
   type RecordStage,
 } from '../src/shared/record';
+import { bandText, RELIABILITY_CAVEAT, RELIABILITY_TESTED, reliabilityLabel, reliabilityText, type ReliabilityLabel } from '../src/shared/reliability';
 import type { AlignmentSnapshot, Meeting, Participant, SessionState, WebviewToHost } from '../src/shared/types';
 
 type Child = Node | string | null | undefined | false;
@@ -533,6 +534,25 @@ function recordCard(rec: PositionRecord, ctx: AlignContext, deps: AlignDeps): HT
   );
 }
 
+/** The reliability label, on the final card: how often groups rated like this one were right in our tests. */
+function reliabilityLine(label: ReliabilityLabel, deps: AlignDeps): HTMLElement {
+  const { h } = deps;
+  const el = h(
+    'div',
+    { class: 'ac-reliability', tabindex: 0 },
+    h('span', { class: 'ac-reliability-icon', 'aria-hidden': 'true' }),
+    h('strong', null, `Right in ${label.percent}% of our tests`),
+    h('span', null, ` · groups the chair rated ${bandText(label)} (${label.band.right} of ${label.band.cases})`),
+    h('span', { class: 'ac-source' }, 'tested on science multiple choice'),
+  );
+  bindTip(el, () => [
+    `${label.percent}% right`,
+    `Reliability label · 95% interval ${label.band.low}–${label.band.high}%`,
+    `${reliabilityText(label)}\n${RELIABILITY_TESTED}\n${RELIABILITY_CAVEAT}`,
+  ]);
+  return el;
+}
+
 // ---------------------------------------------------------------- inline, in the chat
 
 /**
@@ -625,12 +645,14 @@ export function stageCard(stage: string, ctx: AlignContext, deps: AlignDeps, wid
   // those of the final positions; when the record has no final stage (no closing statements), the last one.
   const rec = positionRecord(m);
   const recStage = rec?.stages.find((x) => x.stage === stage) ?? (stage === 'final' ? rec?.stages.at(-1) : undefined);
+  const label = stage === 'final' ? reliabilityLabel(m) : undefined;
   const detail = h('details', { class: 'ac-more' }, h('summary', null, 'Who agrees with whom'), ...stageDetail(s, order, ctx, deps).filter((el) => !el.querySelector('.meters')));
   const card = h(
     'section',
     { class: `align-card${stage === 'final' ? ' final' : ''}` },
     head(consensus),
     rec && recStage ? recordLine(recStage, rec, ctx, deps) : null,
+    label ? reliabilityLine(label, deps) : null,
     s.summary ? h('p', { class: 'ac-summary' }, s.summary) : null,
     groups,
   );
@@ -665,12 +687,12 @@ export function stageCard(stage: string, ctx: AlignContext, deps: AlignDeps, wid
     evolved.append(positionsCard(snaps, order, ctx, deps));
     card.append(evolved);
   }
-  card.append(readingHelp(stage === 'final' && !!s.decision?.length, rec?.source, deps));
+  card.append(readingHelp(stage === 'final' && !!s.decision?.length, rec?.source, !!label, deps));
   return card;
 }
 
 /** "How to read this", folded: where the numbers come from and what they do and don't say. */
-function readingHelp(withDecision: boolean, source: PositionRecord['source'] | undefined, deps: AlignDeps): HTMLElement {
+function readingHelp(withDecision: boolean, source: PositionRecord['source'] | undefined, withLabel: boolean, deps: AlignDeps): HTMLElement {
   const { h } = deps;
   const item = (label: string, text: string) => h('li', null, h('strong', null, label), ' ', text);
   return h(
@@ -697,6 +719,12 @@ function readingHelp(withDecision: boolean, source: PositionRecord['source'] | u
       ),
       withDecision
         ? item('Agreement with the decision.', 'How closely each member’s final position matches the conclusion, from 100 (fully) to 0 (opposed). Before acting, read the closing statement of anyone who scores low.')
+        : null,
+      withLabel
+        ? item(
+            'Reliability label.',
+            `How often the group’s answer was right in our tests when the chair rated the final consensus in the same band. ${RELIABILITY_TESTED} The chair’s rating told right answers from wrong ones far better than counting who agreed. It is a share from past tests, not a guarantee: other models, other questions or a different chair may do better or worse. It is shown only for multiple-choice questions, never for open ones, which have no answer key.`,
+          )
         : null,
       item('High consensus is not proof.', 'AI models tend to give way to each other, so a quick rise can be politeness rather than persuasion. A split that lasts shows where the decision rests on your own judgment.'),
     ),

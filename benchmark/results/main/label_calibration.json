@@ -1,0 +1,29 @@
+{
+  "source": "gpqa-diamond-r1",
+  "run": "main",
+  "questions": 198,
+  "cases": 792,
+  "bands": [
+    {
+      "min": 0,
+      "right": 55,
+      "cases": 79,
+      "low": 59,
+      "high": 79
+    },
+    {
+      "min": 80,
+      "right": 171,
+      "cases": 191,
+      "low": 84,
+      "high": 93
+    },
+    {
+      "min": 90,
+      "right": 507,
+      "cases": 522,
+      "low": 95,
+      "high": 98
+    }
+  ]
+}
