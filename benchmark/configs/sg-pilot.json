@@ -1,0 +1,43 @@
+{
+  "seats": [
+    {
+      "key": "A",
+      "vendor": "anthropic",
+      "provider": "claude",
+      "model": "haiku",
+      "effort": ""
+    },
+    {
+      "key": "B",
+      "vendor": "openai",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "key": "C",
+      "vendor": "google",
+      "provider": "antigravity",
+      "model": "gemini-4-hydrogen-low",
+      "effort": ""
+    }
+  ],
+  "chair": "A",
+  "rounds": 3,
+  "scK": 5,
+  "responseLength": "standard",
+  "timeoutMs": 300000,
+  "maxTranscriptChars": 60000,
+  "perProvider": {
+    "claude": 4,
+    "codex": 4,
+    "antigravity": 4
+  },
+  "maxCalls": {
+    "claude": 400,
+    "codex": 400,
+    "antigravity": 400
+  },
+  "data": "supergpqa_hard.jsonl",
+  "singleIntro": "You are an expert in science and engineering answering a graduate-level multiple-choice question."
+}

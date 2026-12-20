@@ -2,37 +2,88 @@
 // Every prompt asks for a last line "Answer: X"; the fallbacks catch the common ways
 // models phrase it anyway. Returns undefined when no single letter can be read.
 
-export const LETTERS = ['A', 'B', 'C', 'D'] as const;
-export type Letter = (typeof LETTERS)[number];
+/** Every letter an item can use: GPQA has four options, SuperGPQA (round 2) ten. */
+export const ALL_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] as const;
+export type Letter = (typeof ALL_LETTERS)[number];
+/** GPQA's letters, the default: with them every pattern is exactly the one round 1 froze. */
+export const LETTERS: readonly Letter[] = ALL_LETTERS.slice(0, 4);
 
-const L = '([ABCD])';
-// "Answer: C", "**Answer:** (C)", "Final answer: C", "Answer - C", "ANSWER: [C]"
-const EXPLICIT = new RegExp(`answer\\s*\\**\\s*(?:is)?\\s*\\**\\s*[:：=\\-–—]\\s*\\**\\s*[\\(\\[]?\\s*${L}\\s*[\\)\\]]?(?![A-Za-z0-9])`, 'gi');
-// "the answer is C", "the correct answer is (C)", "my answer is option C"
-const IS = new RegExp(`[Aa]nswer\\s+(?:is|would be|remains|stays|should be)\\s*:?\\s*\\**\\s*(?:[Oo]ption|[Cc]hoice)?\\s*[\\(\\[]?\\s*${L}\\s*[\\)\\]]?(?![A-Za-z0-9])`, 'g');
-// "I go with option C", "choose (C)", "pick C" (only as a last resort)
-const OPTION = new RegExp(`(?:[Oo]ption|[Cc]hoice|[Gg]o with|[Cc]hoose|[Pp]ick|[Ss]elect|[Vv]ote for)\\s*:?\\s*\\**\\s*[\\(\\[]?\\s*${L}\\s*[\\)\\]]?(?![A-Za-z0-9])`, 'g');
+interface Patterns {
+  letters: readonly Letter[];
+  /** More than four letters: "A" and "I" are also words, so stricter reading (see `accepts`). */
+  strict: boolean;
+  explicit: RegExp;
+  is: RegExp;
+  option: RegExp;
+  bare: RegExp;
+  decisionOption: RegExp;
+  decisionVerb: RegExp;
+}
 
-function lastMatch(re: RegExp, text: string): Letter | undefined {
+const cache = new Map<string, Patterns>();
+
+function patternsFor(letters: readonly Letter[]): Patterns {
+  const id = letters.join('');
+  const hit = cache.get(id);
+  if (hit) return hit;
+  const cls = `[${id}]`;
+  const L = `(${cls})`;
+  const p: Patterns = {
+    letters,
+    strict: letters.length > 4,
+    // "Answer: C", "**Answer:** (C)", "Final answer: C", "Answer - C", "ANSWER: [C]"
+    explicit: new RegExp(`answer\\s*\\**\\s*(?:is)?\\s*\\**\\s*[:：=\\-–—]\\s*\\**\\s*[\\(\\[]?\\s*${L}\\s*[\\)\\]]?(?![A-Za-z0-9])`, 'gi'),
+    // "the answer is C", "the correct answer is (C)", "my answer is option C"
+    is: new RegExp(`[Aa]nswer\\s+(?:is|would be|remains|stays|should be)\\s*:?\\s*\\**\\s*(?:[Oo]ption|[Cc]hoice)?\\s*[\\(\\[]?\\s*${L}\\s*[\\)\\]]?(?![A-Za-z0-9])`, 'g'),
+    // "I go with option C", "choose (C)", "pick C" (only as a last resort)
+    option: new RegExp(`(?:[Oo]ption|[Cc]hoice|[Gg]o with|[Cc]hoose|[Pp]ick|[Ss]elect|[Vv]ote for)\\s*:?\\s*\\**\\s*[\\(\\[]?\\s*${L}\\s*[\\)\\]]?(?![A-Za-z0-9])`, 'g'),
+    bare: new RegExp(`^[\\*\\(\\[\\s]*${L}[\\*\\)\\]\\.\\s]*$`, 'i'),
+    decisionOption: new RegExp(`\\b[Oo]ption\\s+(?:is\\s+)?\\**[\\(\\[]?${L}[\\)\\]]?\\**(?![A-Za-z0-9])`, 'g'),
+    decisionVerb: new RegExp(
+      `\\b(?:[Rr]ecommends?|[Aa]dopts?|[Rr]ecommendation is|[Cc]onverged on|[Ss]ettled on|[Aa]greed on|[Aa]grees on|[Gg]oes with|[Cc]hose|[Cc]hoose|[Ss]elect|[Pp]ick|is)\\s*:?\\s+(?:[Oo]ption\\s+)?\\**[\\(\\[]?${L}[\\)\\]]?\\**(?=[\\s,.:;)*]|$)`,
+      'g',
+    ),
+  };
+  cache.set(id, p);
+  return p;
+}
+
+/**
+ * With more than four letters, a match counts only when the letter is a capital, and an "A"
+ * or "I" not when a lower-case word or an apostrophe follows it ("Answer: I think…", "Answer:
+ * a proton"). With GPQA's four letters every match counts, as round 1 froze it.
+ */
+function accepts(p: Patterns, m: RegExpExecArray, text: string): boolean {
+  if (!p.strict) return true;
+  const letter = m[1];
+  if (letter !== letter.toUpperCase()) return false;
+  if (letter !== 'A' && letter !== 'I') return true;
+  // "(A) because…" is a letter; "A proton…" and "I think…" are words.
+  if (/[\)\]]\**$/.test(m[0])) return true;
+  return !/^\s*(?:['’]|\s[a-z])/.test(text.slice(m.index + m[0].length));
+}
+
+function lastMatch(p: Patterns, re: RegExp, text: string): Letter | undefined {
   let found: Letter | undefined;
   re.lastIndex = 0;
-  for (let m = re.exec(text); m; m = re.exec(text)) found = m[1].toUpperCase() as Letter;
+  for (let m = re.exec(text); m; m = re.exec(text)) if (accepts(p, m, text)) found = m[1].toUpperCase() as Letter;
   return found;
 }
 
 /** The answer letter a reply commits to: the last explicit "Answer: X" wins. */
-export function extractAnswer(text: string): Letter | undefined {
+export function extractAnswer(text: string, letters: readonly Letter[] = LETTERS): Letter | undefined {
   if (!text) return undefined;
+  const p = patternsFor(letters);
   const t = text.replace(/\r\n/g, '\n');
-  const explicit = lastMatch(EXPLICIT, t);
+  const explicit = lastMatch(p, p.explicit, t);
   if (explicit) return explicit;
-  const is = lastMatch(IS, t);
+  const is = lastMatch(p, p.is, t);
   if (is) return is;
   // A reply whose last line is just a letter, e.g. "(C)" or "**C**".
   const lastLine = t.trim().split('\n').pop()?.trim() ?? '';
-  const bare = /^[\*\(\[\s]*([ABCD])[\*\)\]\.\s]*$/i.exec(lastLine);
-  if (bare) return bare[1].toUpperCase() as Letter;
-  return lastMatch(OPTION, t);
+  const bare = p.bare.exec(lastLine);
+  if (bare && (!p.strict || bare[1] === bare[1].toUpperCase())) return bare[1].toUpperCase() as Letter;
+  return lastMatch(p, p.option, t);
 }
 
 /**
@@ -41,22 +92,18 @@ export function extractAnswer(text: string): Letter | undefined {
  * options: "recommends option C", "Leading option is C", "converged on D". Undefined when
  * the Decision section names no single letter; the caller then falls back to the vote.
  */
-export function extractDecision(text: string): Letter | undefined {
+export function extractDecision(text: string, letters: readonly Letter[] = LETTERS): Letter | undefined {
   if (!text) return undefined;
+  const p = patternsFor(letters);
   const t = text.replace(/\r\n/g, '\n');
-  const explicit = lastMatch(EXPLICIT, t);
+  const explicit = lastMatch(p, p.explicit, t);
   if (explicit) return explicit;
   const section = /##\s*Decision\s*\n([\s\S]*?)(?=\n##\s|$)/i.exec(t)?.[1] ?? '';
   if (!section.trim()) return undefined;
-  const patterns = [
-    IS,
-    /\b[Oo]ption\s+(?:is\s+)?\**[\(\[]?([ABCD])[\)\]]?\**(?![A-Za-z0-9])/g,
-    /\b(?:[Rr]ecommends?|[Aa]dopts?|[Rr]ecommendation is|[Cc]onverged on|[Ss]ettled on|[Aa]greed on|[Aa]grees on|[Gg]oes with|[Cc]hose|[Cc]hoose|[Ss]elect|[Pp]ick|is)\s*:?\s+(?:[Oo]ption\s+)?\**[\(\[]?([ABCD])[\)\]]?\**(?=[\s,.:;)*]|$)/g,
-  ];
-  for (const re of patterns) {
+  for (const re of [p.is, p.decisionOption, p.decisionVerb]) {
     re.lastIndex = 0;
     const found = new Set<Letter>();
-    for (let m = re.exec(section); m; m = re.exec(section)) found.add(m[1].toUpperCase() as Letter);
+    for (let m = re.exec(section); m; m = re.exec(section)) if (accepts(p, m, section)) found.add(m[1].toUpperCase() as Letter);
     if (found.size === 1) return [...found][0];
     if (found.size > 1) return undefined;
   }

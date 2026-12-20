@@ -11,7 +11,7 @@ import { cloudCatalog } from '../src/providers/ollama/catalog';
 import { deviceCode, signInLink, wantsPastedCode } from '../src/providers/signInOutput';
 import { cloudLocalName, isCloudName, prettyCloudName } from '../src/shared/models';
 import { parseAlignment } from '../src/meeting/alignment';
-import { extractAnswer, extractDecision, pairAgreement, plurality } from './bench/answer';
+import { ALL_LETTERS, extractAnswer, extractDecision, pairAgreement, plurality } from './bench/answer';
 import { createMeeting, normalizeMeeting, renameAutoSeats } from '../src/meeting/factory';
 import { buildArgs, splitCommand } from '../src/providers/command';
 import { contextFor, effortsFor, ThinkFilter } from '../src/providers/ollama/adapter';
@@ -668,6 +668,27 @@ const tests: [string, () => Promise<void>][] = [
         ['## Decision\nAdopt C (4π). The integral equals the flux.\n\n## Why\n- Option A is wrong.', 'C'],
       ];
       for (const [text, want] of conclusions) assert.equal(extractDecision(text), want, JSON.stringify(text));
+      const ten = ALL_LETTERS;
+      const tenCases: [string, string | undefined][] = [
+        ['Long reasoning...\nAnswer: H', 'H'],
+        ['**Answer:** (J)', 'J'],
+        ['Answer: E', 'E'],
+        ['Answer: I', 'I'],
+        ['Answer: (I) because the flux is conserved.', 'I'],
+        ["Answer: I think it's G.\n\nAnswer: G", 'G'],
+        ['Answer: I think the second one.', undefined],
+        ["Answer: I'm not sure.", undefined],
+        ['Answer: A proton is released.', undefined],
+        ['Answer: a', undefined],
+        ['Answer: K', undefined],
+        ['Reasoning.\n\n**F**', 'F'],
+        ['So the correct answer is (F).', 'F'],
+        ['I go with option H.', 'H'],
+      ];
+      for (const [text, want] of tenCases) assert.equal(extractAnswer(text, ten), want, `A-J ${JSON.stringify(text)}`);
+      assert.equal(extractAnswer('Answer: E'), undefined, 'GPQA reads only A to D');
+      assert.equal(extractDecision('## Decision\nThe group recommends option H, 4.2 kJ.\n\n## Why\n- Option B fails.', ten), 'H');
+      assert.equal(extractDecision('## Decision\nAnswer: J\n\n## Why\n- Option A fails.', ten), 'J');
       assert.equal(plurality(['A', 'B', 'A']), 'A');
       assert.equal(plurality(['A', 'B', 'C'], ['C']), 'C', 'a three-way tie goes to the tie-breaker');
       assert.equal(plurality(['A', 'B', undefined], ['B']), 'B');

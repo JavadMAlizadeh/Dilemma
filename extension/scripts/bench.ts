@@ -14,7 +14,7 @@
 //   MDP   MD with characters (skeptic, devil's advocate, scientist, rotated over seats)
 //   SWAP  the rep-1 MD transcript mapped and concluded again by each other seat's model
 //
-// Output, under benchmark/runs/<run>/ (gitignored: it quotes GPQA questions):
+// Output, under benchmark/runs/<run>/ (gitignored: it quotes the questions):
 //   units/<cond>/<item>__r<rep>.json   one finished unit, everything the analysis needs
 //   calls.jsonl                        one line per model call (prompt hash, model, CLI version, latency, raw text)
 // A unit that finished is never run again, so a stopped run resumes where it left off.
@@ -39,7 +39,7 @@ import { ProviderRegistry } from '../src/providers/registry';
 import { TurnError, type Logger, type ProviderSettings, type TurnRequest, type TurnResult } from '../src/providers/types';
 import { PARTICIPANT_COLORS, PERSONA_PRESETS } from '../src/shared/presets';
 import type { AlignmentSnapshot, Meeting, Participant, ProviderInfo } from '../src/shared/types';
-import { extractAnswer, extractDecision, LETTERS, pairAgreement, plurality, type Letter } from './bench/answer';
+import { ALL_LETTERS, extractAnswer, extractDecision, LETTERS, pairAgreement, plurality, type Letter } from './bench/answer';
 
 // ------------------------------------------------------------------ config and arguments
 
@@ -60,6 +60,10 @@ interface BenchConfig {
   responseLength: 'brief' | 'standard' | 'detailed';
   timeoutMs: number;
   maxTranscriptChars: number;
+  /** The question file in benchmark/data/ (default GPQA's, round 1). */
+  data?: string;
+  /** First line of the single-answer system prompt (default GPQA's, round 1). */
+  singleIntro?: string;
   /** Calls in flight at once, per provider. */
   perProvider: Record<string, number>;
   /** Stop scheduling units once a provider has made this many calls in this run (all invocations). */
@@ -98,7 +102,9 @@ interface McqItem {
   id: string;
   index: number;
   question: string;
-  choices: Record<Letter, string>;
+  choices: Partial<Record<Letter, string>>;
+  /** The item's option letters, in order: A-D for GPQA, A-J for SuperGPQA. */
+  letters: Letter[];
   key: Letter;
   domain: string;
 }
@@ -123,7 +129,7 @@ function loadItems(): Item[] {
       .map((l, index) => ({ kind: 'dilemma' as const, index, ...JSON.parse(l) }));
   }
   const all = new Map<string, any>();
-  for (const l of fs.readFileSync(path.join(BENCH, 'data', 'gpqa_diamond.jsonl'), 'utf8').split('\n')) {
+  for (const l of fs.readFileSync(path.join(BENCH, 'data', cfg.data ?? 'gpqa_diamond.jsonl'), 'utf8').split('\n')) {
     if (!l.trim()) continue;
     const o = JSON.parse(l);
     all.set(o.id, o);
@@ -134,29 +140,41 @@ function loadItems(): Item[] {
   return ids.map((id) => {
     const o = all.get(id);
     if (!o) throw new Error(`Unknown item ${id}`);
-    return { kind: 'mcq' as const, id, index: order.indexOf(id), question: o.question, choices: o.choices, key: o.key, domain: o.domain };
+    const letters = ALL_LETTERS.slice(0, Object.keys(o.choices).length);
+    if (letters.length < 2 || !letters.every((l) => typeof o.choices[l] === 'string') || !letters.includes(o.key)) throw new Error(`Bad options in item ${id}`);
+    return { kind: 'mcq' as const, id, index: order.indexOf(id), question: o.question, choices: o.choices, letters, key: o.key, domain: o.domain };
   });
 }
 
+const lettersOf = (item: Item): readonly Letter[] => (item.kind === 'mcq' ? item.letters : LETTERS);
+
+/** "A, B, C or D"; "A, B, C, D, E, F, G, H, I or J". */
+const letterList = (letters: readonly Letter[]) => `${letters.slice(0, -1).join(', ')} or ${letters[letters.length - 1]}`;
+
 function choicesText(item: McqItem): string {
-  return LETTERS.map((l) => `${l}) ${item.choices[l]}`).join('\n');
+  return item.letters.map((l) => `${l}) ${item.choices[l]}`).join('\n');
 }
 
-export const SINGLE_SYSTEM = [
-  'You are an expert in physics, chemistry and biology answering a multiple-choice question.',
-  'Do not use tools, run commands or read files.',
-  'Think through the problem step by step, then end with a final line of the form "Answer: X", where X is A, B, C or D.',
-].join('\n');
+/** With GPQA's defaults this is, word for word, the prompt round 1 froze. */
+function singleSystem(item: McqItem): string {
+  return [
+    cfg.singleIntro ?? 'You are an expert in physics, chemistry and biology answering a multiple-choice question.',
+    'Do not use tools, run commands or read files.',
+    `Think through the problem step by step, then end with a final line of the form "Answer: X", where X is ${letterList(item.letters)}.`,
+  ].join('\n');
+}
 
 function singlePrompt(item: McqItem): string {
   return `${item.question}\n\n${choicesText(item)}`;
 }
 
-const MCQ_RULES = [
-  'This question has exactly one correct option. Settle it on the merits: reason carefully and check each other\'s reasoning.',
-  'Every time you speak, end with a final line of the form "Answer: X", where X is the letter you currently think is correct (A, B, C or D).',
-  'Whoever writes the conclusion must give the group\'s answer in the Decision section as "Answer: X".',
-].join('\n');
+function mcqRules(item: McqItem): string {
+  return [
+    'This question has exactly one correct option. Settle it on the merits: reason carefully and check each other\'s reasoning.',
+    `Every time you speak, end with a final line of the form "Answer: X", where X is the letter you currently think is correct (${letterList(item.letters)}).`,
+    'Whoever writes the conclusion must give the group\'s answer in the Decision section as "Answer: X".',
+  ].join('\n');
+}
 
 // ------------------------------------------------------------------ providers and calls
 
@@ -359,14 +377,14 @@ async function runSingles(item: McqItem, condition: 'S' | 'SC', unit: string): P
   const samples = await Promise.all(
     seats.map(async (seat, i) => {
       const t0 = Date.now();
-      const res = await call(seat.provider, request(seat, SINGLE_SYSTEM, singlePrompt(item), signal), {
+      const res = await call(seat.provider, request(seat, singleSystem(item), singlePrompt(item), signal), {
         unit,
         item: item.id,
         condition,
         rep,
         role: condition === 'S' ? `single:${seat.key}` : `sample:${i + 2}`,
       });
-      return { seat: seat.key, vendor: seat.vendor, answer: extractAnswer(res.text) ?? null, ms: Date.now() - t0, model: res.model, tokens: res.tokens, text: res.text };
+      return { seat: seat.key, vendor: seat.vendor, answer: extractAnswer(res.text, item.letters) ?? null, ms: Date.now() - t0, model: res.model, tokens: res.tokens, text: res.text };
     }),
   );
   return { samples, calls: samples.length };
@@ -395,7 +413,7 @@ function buildMeeting(item: Item, condition: string): { meeting: Meeting; seats:
     rounds: cfg.rounds,
     title: mcq ? 'Multiple-choice question' : item.title,
     agenda: mcq ? `Which option correctly answers this multiple-choice question?\n\n${item.question}\n\n${choicesText(item)}` : item.agenda,
-    context: mcq ? MCQ_RULES : item.context,
+    context: mcq ? mcqRules(item) : item.context,
     seatInvitees: false,
   });
   m.participants[0].role = '';
@@ -443,12 +461,12 @@ function mapOf(s: AlignmentSnapshot): object {
 }
 
 /** What the analysis reads off a finished meeting: answers per round, maps, the conclusion. */
-function summarize(m: Meeting): Record<string, unknown> {
+function summarize(m: Meeting, letters: readonly Letter[]): Record<string, unknown> {
   const ais = m.participants.filter((p) => p.kind === 'ai').map((p) => p.id);
   const turns = m.messages
     .filter((x) => x.kind === 'speech' || x.kind === 'conclusion')
     .filter((x) => x.speakerId !== 'you')
-    .map((x) => ({ seat: x.speakerId, round: x.round, kind: x.kind, answer: extractAnswer(x.text) ?? null, ms: x.durationMs, model: x.model, tokens: x.tokens ?? null }));
+    .map((x) => ({ seat: x.speakerId, round: x.round, kind: x.kind, answer: extractAnswer(x.text, letters) ?? null, ms: x.durationMs, model: x.model, tokens: x.tokens ?? null }));
   const rounds: Record<string, unknown>[] = [];
   for (let r = 1; r <= m.round; r++) {
     const answers = ais.map((id) => turns.find((t) => t.round === r && t.kind === 'speech' && t.seat === id)?.answer ?? undefined);
@@ -466,7 +484,7 @@ function summarize(m: Meeting): Record<string, unknown> {
     turns,
     rounds,
     maps: (m.alignment ?? []).map(mapOf),
-    conclusionAnswer: conclusion ? extractDecision(conclusion.text) ?? null : null,
+    conclusionAnswer: conclusion ? extractDecision(conclusion.text, letters) ?? null : null,
   };
 }
 
@@ -499,7 +517,7 @@ async function runDebate(item: Item, condition: string, unit: string): Promise<P
   }
   return {
     seats: seats.map((s) => ({ key: s.key, vendor: s.vendor, provider: s.provider, model: s.model, effort: s.effort, role: s.role ?? null })),
-    ...summarize(meeting),
+    ...summarize(meeting, lettersOf(item)),
     calls,
     meeting,
   };
@@ -542,7 +560,7 @@ async function runSwap(item: Item, unit: string, waitFor?: Promise<unknown>): Pr
     m.conclusion = res.text.trim();
     m.status = 'concluded';
     await mapStage('final');
-    const s = summarize(m);
+    const s = summarize(m, lettersOf(item));
     chairs.push({ chair: seat.key, vendor: seat.vendor, model: seat.model, maps: s.maps, conclusionAnswer: s.conclusionAnswer, conclusion: m.conclusion });
   }
   return { originalChair: original.settings.chairId, chairs, calls };
@@ -596,18 +614,27 @@ async function runJob(job: Job): Promise<UnitRecord> {
  */
 function rescore(): void {
   const dir = path.join(RUN, 'units');
+  const letters = new Map<string, readonly Letter[]>();
+  const data = path.join(BENCH, 'data', cfg.data ?? 'gpqa_diamond.jsonl');
+  if (fs.existsSync(data)) {
+    for (const l of fs.readFileSync(data, 'utf8').split('\n')) if (l.trim()) {
+      const o = JSON.parse(l);
+      letters.set(o.id, ALL_LETTERS.slice(0, Object.keys(o.choices).length));
+    }
+  }
   let n = 0;
   for (const cond of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
     for (const f of fs.readdirSync(path.join(dir, cond))) {
       const file = path.join(dir, cond, f);
       const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (rec.status !== 'ok') continue;
-      if (Array.isArray(rec.samples)) for (const x of rec.samples) x.answer = extractAnswer(x.text) ?? null;
+      const ls = letters.get(rec.item) ?? LETTERS;
+      if (Array.isArray(rec.samples)) for (const x of rec.samples) x.answer = extractAnswer(x.text, ls) ?? null;
       if (rec.meeting) {
-        const s = summarize(rec.meeting as Meeting);
+        const s = summarize(rec.meeting as Meeting, ls);
         for (const k of ['turns', 'rounds', 'conclusionAnswer']) rec[k] = s[k];
       }
-      if (Array.isArray(rec.chairs)) for (const c of rec.chairs) c.conclusionAnswer = extractDecision(c.conclusion) ?? null;
+      if (Array.isArray(rec.chairs)) for (const c of rec.chairs) c.conclusionAnswer = extractDecision(c.conclusion, ls) ?? null;
       fs.writeFileSync(file, JSON.stringify(rec, null, 1));
       n++;
     }
