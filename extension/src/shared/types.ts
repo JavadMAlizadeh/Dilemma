@@ -111,6 +111,13 @@ export interface MeetingSettings {
   workspaceAccess: boolean;
   /** After each round and the conclusion, have the chair's model map who agrees with whom. */
   trackAlignment: boolean;
+  /**
+   * Round 1 is blind: every member answers without seeing anyone else's answer, the human first
+   * (when they take the floor between rounds). Off: members speak in turn and see earlier answers.
+   * Optional so the frozen benchmark harness (scripts/bench.ts, which leaves it out) keeps the
+   * in-turn behaviour of 1.0.x; new and stored meetings always have it (defaultSettings).
+   */
+  blindFirstRound?: boolean;
 }
 
 export type MessageKind = 'speech' | 'closing' | 'conclusion' | 'system' | 'error';
@@ -132,8 +139,10 @@ export interface MeetingMessage {
   costUsd?: number;
   /** The turn was stopped before it finished. */
   interrupted?: boolean;
+  /** Given in a blind round, without seeing anyone else's answer in it. */
+  blind?: boolean;
   /** On error messages: the turn to run again when the user presses Retry. */
-  retry?: { participantId: string; turnKind: TurnKind };
+  retry?: { participantId: string; turnKind: TurnKind; blind?: boolean };
   /** On the human's remarks: names of the files attached with it (their text is in Meeting.attachments). */
   attachments?: string[];
 }
@@ -236,6 +245,8 @@ export interface SessionState {
   plannedRoundsDone: boolean;
   /** Alignment snapshots being worked out ("r2", "final"). */
   analyzing: string[];
+  /** Round 1 is blind and waits for the human's own answer (or Continue, to skip it). */
+  blindAnswerDue: boolean;
 }
 
 export interface LiveTurn {

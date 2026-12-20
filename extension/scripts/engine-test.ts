@@ -12,7 +12,7 @@ import { deviceCode, signInLink, wantsPastedCode } from '../src/providers/signIn
 import { cloudLocalName, isCloudName, prettyCloudName } from '../src/shared/models';
 import { parseAlignment } from '../src/meeting/alignment';
 import { extractAnswer, extractDecision, pairAgreement, plurality } from './bench/answer';
-import { createMeeting, renameAutoSeats } from '../src/meeting/factory';
+import { createMeeting, normalizeMeeting, renameAutoSeats } from '../src/meeting/factory';
 import { buildArgs, splitCommand } from '../src/providers/command';
 import { contextFor, effortsFor, ThinkFilter } from '../src/providers/ollama/adapter';
 import { hfToCatalog, hfVariants, parseLibrarySearch, parseLibraryTags, parseSize } from '../src/providers/ollama/catalog';
@@ -48,6 +48,7 @@ interface Call {
 }
 
 function kindOf(prompt: string): string {
+  if (prompt.includes('Round 1 is blind')) return 'blind';
   if (prompt.includes('addressed you directly')) return 'directed';
   if (prompt.includes('closing statement as')) return 'closing';
   if (prompt.includes('official conclusion')) return 'conclusion';
@@ -91,6 +92,8 @@ function setup(
     delay?: number;
     failOnce?: { name: string; kind?: string }[];
     alignment?: boolean;
+    /** Blind first round; off by default, so the other tests cover the in-turn mode. */
+    blind?: boolean;
     /** A new session for this meeting, as after a VS Code reload; its settings are kept. */
     meeting?: Meeting;
   } = {},
@@ -102,6 +105,7 @@ function setup(
     meeting.settings.pauseAfterRound = opts.pause ?? false;
     meeting.settings.closingStatements = opts.closing ?? true;
     meeting.settings.trackAlignment = opts.alignment ?? false;
+    meeting.settings.blindFirstRound = opts.blind ?? false;
   }
   const calls: Call[] = [];
   const prompts: string[] = [];
@@ -133,7 +137,7 @@ function setup(
         await sleep(delay, req.signal);
         req.onDelta?.(piece);
       }
-      return { text: `Hello from ${name}`, model: 'fake' };
+      return { text: `Hello from ${name}${kind === 'blind' ? ' (sealed)' : ''}`, model: 'fake' };
     },
     save: () => undefined,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
@@ -176,6 +180,137 @@ const seq = (calls: Call[]) => calls.filter((c) => c.name !== 'analyst').map((c)
 const kinds = (m: Meeting) => m.messages.map((x) => x.kind);
 
 const tests: [string, () => Promise<void>][] = [
+  [
+    'blind round: nobody sees another answer in round 1; round 2 sees them all, marked blind',
+    async () => {
+      const { meeting, session, calls, prompts } = setup({ rounds: 2, closing: false, blind: true });
+      session.start();
+      await idle(session);
+      assert.deepEqual(seq(calls), ['Ada:blind', 'Max:blind', 'Nova:blind', 'Ada:speech', 'Max:speech', 'Nova:speech', 'Ada:conclusion']);
+      for (const p of prompts.slice(0, 3)) {
+        assert.ok(!p.includes('Hello from'), 'a blind turn saw an answer');
+        assert.ok(p.includes('(Nobody has spoken yet.)') || p.includes('blind: everyone answers'));
+      }
+      const r1 = meeting.messages.filter((x) => x.round === 1 && x.kind === 'speech');
+      assert.equal(r1.length, 3);
+      assert.ok(r1.every((x) => x.blind === true));
+      assert.ok(meeting.messages.filter((x) => x.round === 2 && x.kind === 'speech').every((x) => !x.blind));
+      assert.match(meeting.messages[0].text, /^Round 1 of 2 · blind/);
+      const ada2 = prompts[3];
+      for (const n of ['Ada', 'Max', 'Nova']) assert.ok(ada2.includes(`Hello from ${n} (sealed)`));
+      assert.ok(ada2.includes('[answered blind]'));
+      assert.ok(ada2.includes('were given blind'));
+      // Only the first turn after the blind round carries the note.
+      assert.ok(!prompts[6].includes('were given blind'));
+      assert.match(meetingToMarkdown(meeting), /\*\*Max\*\* \(.*\) — answered blind:/);
+    },
+  ],
+  [
+    'blind round: the human answers first, sealed until everyone has answered',
+    async () => {
+      const { meeting, session, calls, prompts } = setup({ rounds: 2, closing: false, blind: true, pause: true });
+      session.start();
+      let s = await idle(session);
+      assert.equal(s.blindAnswerDue, true);
+      assert.equal(s.awaitingUser, true);
+      assert.equal(calls.length, 0);
+      session.say('My own answer: option B');
+      s = await idle(session);
+      assert.equal(s.blindAnswerDue, false);
+      const mine = meeting.messages.find((x) => x.speakerId === 'you');
+      assert.equal(mine?.blind, true);
+      assert.equal(mine?.round, 1);
+      assert.deepEqual(seq(calls), ['Ada:blind', 'Max:blind', 'Nova:blind']);
+      for (const p of prompts) assert.ok(!p.includes('option B') && !p.includes('Hello from'));
+      session.continue();
+      await idle(session);
+      assert.ok(prompts[3].includes('My own answer: option B'));
+      assert.match(prompts[3], /Sam \(Host\) \[host, answered blind\]/);
+    },
+  ],
+  [
+    'blind round: Continue skips the human answer; the members still answer blind',
+    async () => {
+      const { meeting, session, calls, prompts } = setup({ rounds: 1, closing: false, blind: true, pause: true });
+      session.start();
+      assert.equal((await idle(session)).blindAnswerDue, true);
+      session.continue();
+      await idle(session);
+      assert.deepEqual(seq(calls).slice(0, 3), ['Ada:blind', 'Max:blind', 'Nova:blind']);
+      assert.ok(!meeting.messages.some((x) => x.speakerId === 'you'));
+      for (const p of prompts.slice(0, 3)) assert.ok(!p.includes('Hello from'));
+    },
+  ],
+  [
+    'blind round: a remark or @mention during it is heard only once the blind answers are in',
+    async () => {
+      const { session, calls, prompts } = setup({ rounds: 1, closing: false, blind: true, delay: 15 });
+      session.start();
+      await new Promise((r) => setTimeout(r, 20));
+      session.say('@Nova what about the cost?');
+      await idle(session);
+      assert.deepEqual(seq(calls), ['Ada:blind', 'Max:blind', 'Nova:blind', 'Nova:directed', 'Ada:conclusion']);
+      for (const p of prompts.slice(0, 3)) assert.ok(!p.includes('what about the cost') && !p.includes('Hello from'));
+      assert.ok(prompts[3].includes('what about the cost') && prompts[3].includes('Hello from Ada (sealed)'));
+    },
+  ],
+  [
+    'blind round: a failed blind turn retried stays blind',
+    async () => {
+      const { meeting, session, calls, prompts } = setup({ rounds: 1, closing: false, blind: true, failOnce: [{ name: 'Max', kind: 'blind' }] });
+      session.start();
+      await idle(session);
+      const err = meeting.messages.find((x) => x.kind === 'error');
+      assert.equal(err?.retry?.blind, true);
+      session.retry(err!.id);
+      await idle(session);
+      assert.deepEqual(seq(calls), ['Ada:blind', 'Max:blind', 'Max:blind', 'Nova:blind', 'Ada:conclusion']);
+      assert.ok(!prompts[2].includes('Hello from Ada'));
+      assert.equal(meeting.messages.find((x) => x.speakerId === meeting.participants[2].id && x.kind === 'speech')?.blind, true);
+    },
+  ],
+  [
+    'blind round: after a reload it is finished blind by those who had not answered',
+    async () => {
+      const first = setup({ rounds: 2, closing: false, blind: true, pause: true, delay: 15 });
+      first.session.start();
+      first.session.continue();
+      // "Reload" once the first member has answered, while the second is speaking.
+      while (!first.meeting.messages.some((x) => x.kind === 'speech' && x.blind)) await new Promise((r) => setTimeout(r, 2));
+      first.session.dispose();
+      const m = first.meeting;
+      const done = m.messages.filter((x) => x.kind === 'speech' && x.blind).map((x) => x.speakerId);
+      assert.ok(done.length >= 1 && done.length < 3, `expected a cut-off blind round, got ${done.length} answers`);
+      const again = setup({ meeting: m });
+      const s = again.session.state;
+      assert.equal(s.blindAnswerDue, false);
+      assert.equal(s.queue.length, 3 - done.length);
+      again.session.continue();
+      await idle(again.session);
+      assert.ok(seq(again.calls).every((c) => c.endsWith(':blind')));
+      for (const p of again.prompts) assert.ok(!p.includes('Hello from'));
+      assert.equal(m.messages.filter((x) => x.round === 1 && x.kind === 'speech' && x.blind).length, 3);
+    },
+  ],
+  [
+    'blind round off: members speak in turn and see the earlier answers (1.0.x behaviour)',
+    async () => {
+      const { meeting, session, calls, prompts } = setup({ rounds: 1, closing: false, blind: false });
+      session.start();
+      await idle(session);
+      assert.deepEqual(seq(calls), ['Ada:speech', 'Max:speech', 'Nova:speech', 'Ada:conclusion']);
+      assert.ok(prompts[1].includes('Hello from Ada'));
+      assert.ok(!meeting.messages.some((x) => x.blind));
+      assert.equal(meeting.messages[0].text, 'Round 1 of 1');
+    },
+  ],
+  [
+    'blind round: new meetings default to it; meetings from 1.0.x load with it',
+    async () => {
+      assert.equal(createMeeting({ userName: 'Sam', providers, rounds: 3 }).settings.blindFirstRound, true);
+      assert.equal(normalizeMeeting({ id: 'old', settings: { rounds: 3, turnOrder: 'fixed' } }).settings.blindFirstRound, true);
+    },
+  ],
   [
     'benchmark: reads the answer letter out of a reply',
     async () => {

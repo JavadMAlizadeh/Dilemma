@@ -95,7 +95,7 @@ export function meetingToMarkdown(m: Meeting): string {
     if (msg.kind === 'error' || msg.kind === 'conclusion') continue;
     const p = byId.get(msg.speakerId);
     const who = p ? `**${p.name}**${p.role ? ` (${p.role})` : ''}` : '**Unknown**';
-    const tag = msg.kind === 'closing' ? ' — closing statement' : '';
+    const tag = msg.kind === 'closing' ? ' — closing statement' : msg.blind ? ' — answered blind' : '';
     const cut = msg.interrupted ? ' _(cut off)_' : '';
     const files = msg.attachments?.length ? `_Attached: ${msg.attachments.map((n) => `\`${n}\``).join(', ')}_` : '';
     out.push(`${who}${tag}${cut}:`, '', msg.text.trim(), '', ...(files ? [files, ''] : []));

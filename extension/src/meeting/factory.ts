@@ -13,6 +13,7 @@ export function defaultSettings(rounds: number): MeetingSettings {
     chairId: '',
     workspaceAccess: false,
     trackAlignment: true,
+    blindFirstRound: true,
   };
 }
 

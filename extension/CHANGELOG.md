@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+- **Blind first round.** In round 1 every invitee answers without seeing anyone else's answer; when you take the floor between rounds, you give yours first. From round 2 everyone sees every answer, marked *blind*. It is on for new meetings; turn it off in **How the meeting runs** or with `/blind off` to have invitees speak in turn from the start, as before. Exported minutes mark the blind answers.
+
 ## 1.0.2 (2026-12-17)
 
 - A 30-second demo of a sample meeting at the top of the README and the Marketplace page.

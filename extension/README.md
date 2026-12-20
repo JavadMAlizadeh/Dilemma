@@ -137,7 +137,7 @@ Each section of the old setup has one icon in the bottom row, which opens its wi
 | --- | --- | --- |
 | 📎 | **Attachments and folders** | Attach files, share a folder that invitees may open and search (read-only), or attach the editor selection. |
 | 👥 | **Invitees** | You (your name, role and stake) and every invitee, plus **Invite another**. The flask button asks an invitee to introduce themselves, a quick way to check its model works. |
-| ⚙ | **How the meeting runs** | Discussion rounds, answer length (brief, standard, detailed), speaking order, who writes the conclusion, the floor after each round, closing statements, alignment maps, reading this workspace, the title and the background. |
+| ⚙ | **How the meeting runs** | Discussion rounds, answer length (brief, standard, detailed), speaking order, who writes the conclusion, the floor after each round, a blind first round, closing statements, alignment maps, reading this workspace, the title and the background. |
 | 🔌 | **Providers** | Sign in or out, remove a provider, **Add provider**, **Re-check**. |
 
 Next to the icons, **Floor / Auto** switches between waiting for you after each round and running to the conclusion on its own.
@@ -156,7 +156,7 @@ Type `/` for the command menu. It completes command names, then each argument (p
 | `/name`, `/me` | Your name, and your stake or perspective |
 | `/title`, `/background` | Name the meeting; facts everyone should know |
 | `/rounds <n>`, `/length`, `/order`, `/chair` | How the meeting runs; these work during the meeting too |
-| `/floor`, `/closing`, `/automap`, `/workspace` `[on\|off]` | Toggles; without an argument they flip |
+| `/floor`, `/blind`, `/closing`, `/automap`, `/workspace` `[on\|off]` | Toggles; without an argument they flip (`/blind` only before the meeting starts) |
 | `/attach`, `/folder`, `/selection` | Add files, a folder, the editor selection |
 | `/ask`, `/mute`, `/unmute`, `/continue`, `/pause`, `/stop`, `/conclude`, `/retry`, `/reopen` | Run the meeting |
 | `/map`, `/align` | Map stages that have no alignment map; jump to the latest one |
@@ -167,6 +167,7 @@ Up and Down in an empty composer walk through what you sent.
 
 ### <a name="in-the-meeting" href="#in-the-meeting"><img src="assets/icons/room.svg" width="24" height="24" alt="" align="absmiddle" /></a> In the meeting
 
+- Round 1 is blind: every invitee gives an opening position without seeing anyone else's, so nobody just echoes whoever spoke first. If you take the floor between rounds, the meeting asks for your own answer first (or **Skip my answer**); nobody sees it until everyone has answered. From round 2 everyone sees every answer, marked *blind*, and the discussion starts. A remark or `@mention` during round 1 is heard once the blind answers are in. To have invitees speak in turn from the start, as in Dilemma 1.0, turn off **Blind first round** in **How the meeting runs** (or `/blind off`) before you start.
 - Speak at any time. A remark you send while someone is talking is queued above the composer and heard as soon as they finish. Files you attach go with your remark, and every invitee sees them from then on.
 - Write `@name` to put a question to one invitee; they answer next, in place of their regular turn that round. With seat names, `@Opus 5.5` or the full name works, and `@Claude` asks every Claude invitee. Clicking an invitee's chip opens their card, where **Give the floor** lets them speak next.
 - Mute an invitee (the speaker icon on their card, or `/mute`) and they sit out the rounds and closing statements until you unmute them; for example, mute Claude for round 2 and unmute it before round 3. Muting takes effect at once, unmuting from the next round. A muted invitee still answers when you `@mention` them or give them the floor, and the chair still writes the conclusion.
@@ -209,7 +210,7 @@ A meeting keeps running while the view shows another one.
 
 ## <a name="how-it-works" href="#how-it-works"><img src="assets/icons/architecture.svg" width="28" height="28" alt="" align="absmiddle" /></a> How it works
 
-Each turn starts the speaking invitee's CLI in headless mode. Its system prompt carries the character and the rules of the meeting, and its prompt carries the dilemma, the background, the attachments, the transcript so far and what is expected of the invitee now. The CLI sends that to the provider using your existing sign-in, so usage counts against your Claude, ChatGPT or Google plan, as it would in the agent's own chat. Turns are stateless: every invitee rereads the transcript each time, so they all work from the same record.
+Each turn starts the speaking invitee's CLI in headless mode. Its system prompt carries the character and the rules of the meeting, and its prompt carries the dilemma, the background, the attachments, the transcript so far (in the blind first round, without anyone else's answer) and what is expected of the invitee now. The CLI sends that to the provider using your existing sign-in, so usage counts against your Claude, ChatGPT or Google plan, as it would in the agent's own chat. Turns are stateless: every invitee rereads the transcript each time, so they all work from the same record.
 
 <p align="center">
   <img src="assets/architecture.svg" alt="Where a meeting runs: inside VS Code the Dilemma view talks to the extension host, which keeps meetings as JSON, shares folders read-only and reaches VS Code models. Turns run on agent CLIs in headless, read-only modes (Claude Code, Codex, Antigravity or any CLI) with your existing sign-in, or on open models that Ollama runs on this computer." width="100%" />

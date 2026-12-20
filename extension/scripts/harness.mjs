@@ -139,7 +139,7 @@ const base = {
   attachments: [{ name: 'docs/architecture.md', path: '/x/docs/architecture.md', content: '...' }],
   folders: [],
   participants,
-  settings: { rounds: 3, responseLength: 'standard', turnOrder: 'fixed', pauseAfterRound: true, closingStatements: true, chairId: 'p-ada', workspaceAccess: false, trackAlignment: true },
+  settings: { rounds: 3, responseLength: 'standard', turnOrder: 'fixed', pauseAfterRound: true, closingStatements: true, chairId: 'p-ada', workspaceAccess: false, trackAlignment: true, blindFirstRound: true },
   messages: [],
   status: 'draft',
   round: 0,
@@ -245,6 +245,15 @@ const meetingDone = {
 
 const idleState = { phase: 'setup', running: false, queue: [], awaitingUser: false, pauseRequested: false, pendingUser: [], plannedRoundsDone: false, analyzing: [] };
 
+const blindLabel = 'Round 1 of 3 · blind: everyone answers without seeing the others';
+const blindRound = [
+  msg('system', 'system', blindLabel),
+  msg('you', 'speech', 'TypeScript. We know it, and 8 weeks is tight.', { blind: true }),
+  msg('p-ada', 'speech', "TypeScript, unless someone shows me a hard latency or memory target. With two strong TypeScript people and **8 weeks**, the risk is shipping on time, not the language.", { blind: true }),
+  msg('p-max', 'speech', "TypeScript. I'd budget Rust at roughly **2–4 extra weeks** for this team. Profile first; move a hot path to Rust only if the numbers ask for it.", { blind: true }),
+  msg('p-nova', 'speech', "Rust. If this works we'll hire into a codebase that either scales or needs a painful rewrite under load in year two.", { blind: true }),
+];
+
 const scenarios = {
   setup: {
     init: {
@@ -279,6 +288,20 @@ const scenarios = {
     init: {
       type: 'init', meeting: { ...meetingRoom, round: 1, messages: transcript }, providers, presets, hasWorkspace: true,
       state: { phase: 'discussion', running: false, queue: [], awaitingUser: true, pauseRequested: false, pendingUser: [], plannedRoundsDone: false },
+    },
+    after: [],
+  },
+  'blind-due': {
+    init: {
+      type: 'init', meeting: { ...meetingRoom, round: 1, messages: [msg('system', 'system', blindLabel)] }, providers, presets, hasWorkspace: true,
+      state: { phase: 'discussion', running: false, queue: ['p-ada', 'p-max', 'p-nova'], awaitingUser: true, pauseRequested: false, pendingUser: [], plannedRoundsDone: false, analyzing: [], blindAnswerDue: true },
+    },
+    after: [],
+  },
+  'blind-revealed': {
+    init: {
+      type: 'init', meeting: { ...meetingRoom, round: 1, messages: blindRound }, providers, presets, hasWorkspace: true,
+      state: { phase: 'discussion', running: false, queue: [], awaitingUser: true, pauseRequested: false, pendingUser: [], plannedRoundsDone: false, analyzing: [], blindAnswerDue: false },
     },
     after: [],
   },

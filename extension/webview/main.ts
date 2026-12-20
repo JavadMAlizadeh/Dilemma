@@ -577,9 +577,9 @@ function withInvitee(q: string, fn: (p: Participant) => string): string | { erro
 const started = () => !!meeting && meeting.status !== 'draft';
 const draftOnly = () => isDraft();
 
-function toggleSetting(key: 'pauseAfterRound' | 'closingStatements' | 'trackAlignment' | 'workspaceAccess', label: string) {
+function toggleSetting(key: 'pauseAfterRound' | 'closingStatements' | 'trackAlignment' | 'workspaceAccess' | 'blindFirstRound', label: string) {
   return (args: string[]) => {
-    const v = onOff(args[0], meeting!.settings[key]);
+    const v = onOff(args[0], !!meeting!.settings[key]);
     if (typeof v === 'object') return v;
     if (key === 'workspaceAccess' && v && !hasWorkspace) return { error: 'Open a folder in VS Code first, or share one with /folder.' };
     setSettings({ [key]: v });
@@ -900,6 +900,14 @@ const COMMANDS: Command[] = [
     desc: 'Give me the floor after each round (off: run on its own)',
     args: [{ name: 'on|off', kind: 'word', optional: true, options: onOffOpts }],
     run: toggleSetting('pauseAfterRound', 'The floor after each round'),
+  },
+  {
+    name: 'blind',
+    group: 'Meeting',
+    desc: 'Blind first round: everyone answers without seeing the others',
+    available: draftOnly,
+    args: [{ name: 'on|off', kind: 'word', optional: true, options: onOffOpts }],
+    run: toggleSetting('blindFirstRound', 'Blind first round'),
   },
   {
     name: 'closing',
@@ -1400,7 +1408,7 @@ let spinTimer = 0;
 function pausedInBar(): boolean {
   const s = session;
   const m = meeting;
-  if (!s || !m || s.running || !s.awaitingUser || m.status !== 'active') return false;
+  if (!s || !m || s.running || !s.awaitingUser || m.status !== 'active' || s.blindAnswerDue) return false;
   const last = [...m.messages].reverse().find((x) => x.kind !== 'system');
   if (last?.kind === 'error') return false;
   if (s.phase === 'closing' || s.phase === 'conclusion') return true;
@@ -1496,6 +1504,14 @@ function floorBar(): { actions: HTMLElement[]; hint?: string } | undefined {
   }
   if (!s?.awaitingUser || pausedInBar()) return undefined;
   const conclude = (label: string) => link(label, 'Wrap up: closing statements, then the conclusion', () => post({ type: 'conclude' }));
+  if (s.blindAnswerDue) {
+    return {
+      hint: 'blind round: your answer first',
+      actions: [
+        link('Skip my answer', "Let the invitees answer without yours; they still don't see each other's answers in round 1", () => post({ type: 'continue' })),
+      ],
+    };
+  }
   const last = [...m.messages].reverse().find((x) => x.kind !== 'system');
   if (last?.kind === 'error') {
     const who = participantById(last.speakerId)?.name ?? 'An invitee';
@@ -1543,6 +1559,7 @@ function updatePlaceholder(): void {
   const s = session;
   let text: string;
   if (isDraft()) text = meeting.agenda.trim() ? 'Press Enter to start, or write the dilemma again…' : 'Describe your dilemma…  (/ for commands)';
+  else if (s?.blindAnswerDue) text = 'Your answer first, sealed until everyone has answered…';
   else if (s?.running) text = 'Queue a remark… @name asks someone';
   else if (meeting.status === 'concluded') text = 'Write to reopen the meeting…';
   else text = 'Speak to the room… @name asks someone';
@@ -2187,6 +2204,15 @@ function settingsPop(): HTMLElement[] {
         s.pauseAfterRound,
         (v) => setSettings({ pauseAfterRound: v }),
       ),
+      // Only round 1 can be blind, so the setting goes once the meeting has started.
+      draft
+        ? toggle(
+            'Blind first round',
+            "In round 1 everyone answers without seeing anyone else's answer; you give yours first if you take the floor. Then all answers are shown and the discussion starts. Off: invitees speak in turn and see the earlier answers.",
+            !!s.blindFirstRound,
+            (v) => setSettings({ blindFirstRound: v }),
+          )
+        : null,
       toggle('Closing statements', 'Before the conclusion, each invitee states a final recommendation and how confident they are.', s.closingStatements, (v) =>
         setSettings({ closingStatements: v }),
       ),
@@ -3128,6 +3154,7 @@ function messageEl(msg: MeetingMessage): HTMLElement {
     return h(
       'article',
       { class: 'msg human', style: { '--c': color } },
+      msg.blind ? h('div', { class: 'meta' }, h('span', { class: 'dilemma-label', title: "Given in the blind round, without seeing anyone else's answer" }, 'Your blind answer')) : null,
       h('div', { class: 'text md', html: md(msg.text) }),
       msg.attachments?.length
         ? h(
@@ -3147,6 +3174,7 @@ function messageEl(msg: MeetingMessage): HTMLElement {
     speakerLine(p, [
       seatBadge(p, msg.model),
       msg.kind === 'closing' ? h('span', { class: 'tag' }, 'Closing statement') : null,
+      msg.blind ? h('span', { class: 'tag', title: "Given in the blind round, without seeing anyone else's answer" }, 'blind') : null,
       msg.interrupted ? h('span', { class: 'tag warn' }, 'cut off') : null,
       h('span', { class: 'time', title: detailsText(msg) }, timeText(msg)),
     ]),
@@ -3181,7 +3209,7 @@ function renderTranscript(forceScroll = false): void {
     nodes.push(dilemmaBubble());
     const items: { ts: number; el: () => HTMLElement }[] = [];
     for (const msg of meeting.messages) {
-      const key = `${msg.kind}|${msg.text.length}|${msg.interrupted ? 1 : 0}|${msg.model ?? ''}|${(msg.attachments ?? []).join(',')}`;
+      const key = `${msg.kind}|${msg.text.length}|${msg.interrupted ? 1 : 0}|${msg.blind ? 1 : 0}|${msg.model ?? ''}|${(msg.attachments ?? []).join(',')}`;
       items.push({
         ts: msg.ts,
         el: () => {

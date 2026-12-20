@@ -147,6 +147,7 @@ function applyDraft(target: Meeting, src: Meeting): void {
       chairId: str(s.chairId),
       workspaceAccess: !!s.workspaceAccess,
       trackAlignment: s.trackAlignment !== false,
+      blindFirstRound: s.blindFirstRound !== false,
     };
   }
 }

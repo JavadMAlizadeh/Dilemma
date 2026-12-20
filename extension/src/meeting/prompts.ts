@@ -106,6 +106,7 @@ export function transcriptText(m: Meeting, maxChars: number): string {
       p.kind === 'human' ? 'host' : '',
       msg.kind === 'closing' ? 'closing statement' : '',
       msg.kind === 'conclusion' ? 'conclusion' : '',
+      msg.blind ? 'answered blind' : '',
       msg.interrupted ? 'cut off' : '',
     ].filter(Boolean);
     const files = msg.attachments?.length ? `\n(Attached: ${msg.attachments.join(', ')}; see ATTACHED above.)` : '';
@@ -125,14 +126,24 @@ export function transcriptText(m: Meeting, maxChars: number): string {
   return kept.join('\n\n');
 }
 
-function instruction(m: Meeting, speaker: Participant, kind: TurnKind): string {
+function instruction(m: Meeting, speaker: Participant, kind: TurnKind, blind: boolean): string {
   const host = humanOf(m)?.name ?? 'The host';
   const words = LENGTH_WORDS[m.settings.responseLength];
   const planned = m.settings.rounds;
   const reply = `Reply as ${speaker.name}, in at most ${words} words.`;
+  if (blind) {
+    return `Round 1 is blind: everyone, ${host} included, gives an opening position without seeing anyone else's, and yours stays hidden from the others until everyone has answered. Give your own opening position: where you stand on the dilemma, your one or two strongest reasons, and what evidence would change your mind. ${reply}`;
+  }
+  // The round after a blind round is the first time members see each other's answers.
+  const revealed =
+    m.round > 1 &&
+    m.messages.some((x) => x.blind && x.round === m.round - 1) &&
+    !m.messages.some((x) => x.speakerId === speaker.id && !x.blind && x.round >= m.round - 1 && (x.kind === 'speech' || x.kind === 'closing'))
+      ? `The answers in round ${m.round - 1} were given blind, each without seeing the others; you now see them all for the first time. `
+      : '';
   switch (kind) {
     case 'directed':
-      return `${host} has just addressed you directly. Answer them first and directly, then add anything important the room is missing. ${reply}`;
+      return `${revealed}${host} has just addressed you directly. Answer them first and directly, then add anything important the room is missing. ${reply}`;
     case 'closing':
       return `The discussion is over. Give your closing statement as ${speaker.name}: your final recommendation, your confidence from 0 to 100%, and the one condition or risk that would make you reverse it. At most ${CLOSING_WORDS} words. Do not rehash earlier arguments.`;
     case 'conclusion':
@@ -145,12 +156,12 @@ function instruction(m: Meeting, speaker: Participant, kind: TurnKind): string {
         return `It is your turn to give your opening position: where you stand on the dilemma right now, your one or two strongest reasons, and what evidence would change your mind. If others have already spoken, react to them briefly. ${reply}`;
       }
       if (m.round > planned) {
-        return `Round ${m.round}: an extra round ${host} asked for. Respond to what has been said since you last spoke, especially anything ${host} raised, and sharpen the decision. ${reply}`;
+        return `${revealed}Round ${m.round}: an extra round ${host} asked for. Respond to what has been said since you last spoke, especially anything ${host} raised, and sharpen the decision. ${reply}`;
       }
       if (m.round === planned) {
-        return `Round ${m.round} of ${planned}, the final round of discussion. Close the gaps: say where you have landed, what you now concede, and the specific decision you would sign up for. ${reply}`;
+        return `${revealed}Round ${m.round} of ${planned}, the final round of discussion. Close the gaps: say where you have landed, what you now concede, and the specific decision you would sign up for. ${reply}`;
       }
-      return `Round ${m.round} of ${planned}. Respond to what has been said since you last spoke: take on the strongest point you disagree with (say who made it), acknowledge anything that changed your mind, and move the group toward a concrete decision. ${reply}`;
+      return `${revealed}Round ${m.round} of ${planned}. Respond to what has been said since you last spoke: take on the strongest point you disagree with (say who made it), acknowledge anything that changed your mind, and move the group toward a concrete decision. ${reply}`;
     }
   }
 }
@@ -182,15 +193,31 @@ function conclusionInstruction(m: Meeting): string {
   ].join('\n');
 }
 
-/** Everything one invitee needs to take their turn: the dilemma, the transcript and what to do now. */
-export function turnPrompt(m: Meeting, speaker: Participant, kind: TurnKind, maxChars: number): string {
+/**
+ * What a member may see in a blind round: the round markers and their own remarks, nothing anyone else
+ * said from the blind round on. Its answers stay hidden even when a turn of it is retried later.
+ */
+export function blindView(m: Meeting, speaker: Participant): Meeting {
+  const from = m.messages.findIndex((x) => x.blind) >= 0 ? Math.min(...m.messages.filter((x) => x.blind).map((x) => x.round)) : m.round;
+  return {
+    ...m,
+    messages: m.messages.filter((x) => x.round < from || x.speakerId === speaker.id || (x.kind === 'system' && x.round === from)),
+  };
+}
+
+/**
+ * Everything one invitee needs to take their turn: the dilemma, the transcript and what to do now.
+ * In a blind turn the transcript leaves out everyone else's answers (blindView).
+ */
+export function turnPrompt(m: Meeting, speaker: Participant, kind: TurnKind, maxChars: number, blind = false): string {
   const parts: string[] = [`MEETING: ${displayTitle(m)}`, '', 'THE DILEMMA ON THE TABLE', m.agenda.trim()];
   if (m.context.trim()) parts.push('', 'BACKGROUND', m.context.trim());
   for (const a of m.attachments) {
     parts.push('', `ATTACHED: ${a.name}${a.truncated ? ' (truncated)' : ''}`, '```', a.content, '```');
   }
-  parts.push('', 'TRANSCRIPT SO FAR', transcriptText(m, maxChars) || '(Nobody has spoken yet.)');
-  parts.push('', 'NOW', instruction(m, speaker, kind));
+  const transcript = transcriptText(blind ? blindView(m, speaker) : m, maxChars);
+  parts.push('', 'TRANSCRIPT SO FAR', transcript || '(Nobody has spoken yet.)');
+  parts.push('', 'NOW', instruction(m, speaker, kind, blind));
   return parts.join('\n');
 }
 

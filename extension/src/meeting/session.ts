@@ -55,12 +55,15 @@ interface PendingRemark {
 interface QueueItem {
   participantId: string;
   kind: TurnKind;
+  /** A turn of the blind round: the member sees nobody else's answer in it. */
+  blind?: boolean;
 }
 
 interface CurrentTurn {
   messageId: string;
   participantId: string;
   kind: TurnKind;
+  blind?: boolean;
   abort: AbortController;
   text: string;
   activity?: string;
@@ -91,6 +94,8 @@ export class MeetingSession {
   private readonly analyses = new Map<string, AbortController>();
   /** Transcript length each stage was last analyzed at, to skip repeats. */
   private readonly analyzedAt = new Map<string, number>();
+  /** The blind round waits for the human's own answer before any member speaks. */
+  private blindAnswerDue = false;
 
   constructor(
     public readonly meeting: Meeting,
@@ -100,6 +105,12 @@ export class MeetingSession {
     this.phase = meeting.status === 'draft' ? 'setup' : meeting.status === 'concluded' ? 'concluded' : 'discussion';
     // A meeting reloaded mid-discussion waits for the human to pick it up again.
     this.awaitingUser = meeting.status === 'active';
+    // A blind round cut off by a reload is finished blind: by its queue, and by the human's answer first
+    // if nobody had answered yet and they take the floor.
+    if (meeting.status === 'active' && this.resumeBlindRound()) {
+      const anyAnswer = meeting.messages.some((x) => x.round === 1 && x.blind);
+      this.blindAnswerDue = !anyAnswer && meeting.settings.pauseAfterRound && !!humanOf(meeting);
+    }
   }
 
   on<K extends keyof SessionEvents>(event: K, listener: (...args: SessionEvents[K]) => void): () => void {
@@ -136,6 +147,7 @@ export class MeetingSession {
       plannedRoundsDone:
         m.round > m.settings.rounds || (m.round === m.settings.rounds && !this.queue.some((q) => q.kind === 'speech')),
       analyzing: [...this.analyses.keys()],
+      blindAnswerDue: this.blindAnswerDue && !this.running && m.status === 'active',
     };
   }
 
@@ -153,6 +165,13 @@ export class MeetingSession {
     this.phase = 'discussion';
     this.queue = [];
     this.startRound();
+    if (this.queue.some((q) => q.blind) && m.settings.pauseAfterRound && humanOf(m)) {
+      // The human answers first, before any member's answer can be seen; Continue skips it.
+      this.blindAnswerDue = true;
+      this.awaitingUser = true;
+      this.changed();
+      return;
+    }
     this.changed();
     void this.pump();
   }
@@ -174,6 +193,14 @@ export class MeetingSession {
       return;
     }
     if (m.status === 'concluded') this.reopenInternal();
+    if (this.blindAnswerDue) {
+      // The human's own answer to the blind round: nobody sees it until everyone has answered.
+      this.blindAnswerDue = false;
+      this.appendHuman(text, names, true);
+      this.changed();
+      void this.pump();
+      return;
+    }
     this.appendHuman(text, names);
     const mentioned = this.mentions(text);
     if (mentioned.length) {
@@ -202,6 +229,7 @@ export class MeetingSession {
       if (typeof s.pauseAfterRound === 'boolean') next.pauseAfterRound = s.pauseAfterRound;
       if (typeof s.closingStatements === 'boolean') next.closingStatements = s.closingStatements;
       if (typeof s.trackAlignment === 'boolean') next.trackAlignment = s.trackAlignment;
+      if (typeof s.blindFirstRound === 'boolean') next.blindFirstRound = s.blindFirstRound;
       if (typeof s.workspaceAccess === 'boolean') next.workspaceAccess = s.workspaceAccess;
       if (typeof s.chairId === 'string' && aiParticipants(m).some((p) => p.id === s.chairId)) next.chairId = s.chairId;
       m.settings = next;
@@ -216,6 +244,8 @@ export class MeetingSession {
   continue(): void {
     const m = this.meeting;
     if (this.running || m.status !== 'active' || this.disposed) return;
+    // Continue while the blind round waits for the human: they skip their own answer.
+    this.blindAnswerDue = false;
     if (!this.queue.length && this.phase === 'discussion') {
       if (!this.startRound()) return;
       this.changed();
@@ -261,7 +291,7 @@ export class MeetingSession {
     const p = m.participants.find((x) => x.id === participantId);
     if (!p || p.kind !== 'ai' || m.status === 'draft' || this.disposed) return;
     if (m.status === 'concluded' && !this.running) this.reopenInternal();
-    this.queue.unshift({ participantId, kind: 'speech' });
+    this.queue.splice(this.afterBlind(), 0, { participantId, kind: 'speech' });
     this.changed();
     void this.pump();
   }
@@ -286,7 +316,7 @@ export class MeetingSession {
     const msg = m.messages[idx];
     if (!msg?.retry) return;
     m.messages.splice(idx, 1);
-    this.queue.unshift({ participantId: msg.retry.participantId, kind: msg.retry.turnKind });
+    this.queue.unshift({ participantId: msg.retry.participantId, kind: msg.retry.turnKind, blind: msg.retry.blind || undefined });
     if (msg.retry.turnKind === 'conclusion') {
       this.phase = 'conclusion';
       this.conclusionFrom = idx;
@@ -319,6 +349,7 @@ export class MeetingSession {
     this.phase = 'setup';
     this.queue = [];
     this.awaitingUser = false;
+    this.blindAnswerDue = false;
     this.changed();
     return true;
   }
@@ -477,16 +508,44 @@ export class MeetingSession {
       const lastSpeaker = [...m.messages].reverse().find((x) => x.kind === 'speech')?.speakerId;
       if (order[0] === lastSpeaker) [order[0], order[1]] = [order[1], order[0]];
     }
-    this.queue.push(...order.map((participantId): QueueItem => ({ participantId, kind: 'speech' })));
+    // Only the meeting's first round is blind; nobody has answered anything before it.
+    const blind = m.settings.blindFirstRound && m.round === 1 ? true : undefined;
+    this.queue.push(...order.map((participantId): QueueItem => ({ participantId, kind: 'speech', blind })));
     const out = ais.filter((p) => p.muted).map((p) => p.name);
-    const label = m.round <= m.settings.rounds ? `Round ${m.round} of ${m.settings.rounds}` : `Round ${m.round} (extra)`;
+    let label = m.round <= m.settings.rounds ? `Round ${m.round} of ${m.settings.rounds}` : `Round ${m.round} (extra)`;
+    if (blind) label += ' · blind: everyone answers without seeing the others';
     this.system(out.length ? `${label} · ${listNames(out)} ${out.length === 1 ? 'sits' : 'sit'} out` : label);
     return true;
+  }
+
+  /**
+   * A blind round whose queue was lost (VS Code reloaded mid-round) is finished, still blind,
+   * by the members who haven't answered yet. A member whose turn failed is left out: their error keeps
+   * its Retry. False when there is no unfinished blind round.
+   */
+  private resumeBlindRound(): boolean {
+    const m = this.meeting;
+    if (m.round !== 1 || !m.settings.blindFirstRound) return false;
+    const answered = new Set(m.messages.filter((x) => x.round === 1 && (x.blind || x.kind === 'error')).map((x) => x.speakerId));
+    const spoke = m.messages.some((x) => x.round === 1 && !x.blind && x.kind === 'speech' && x.speakerId !== humanOf(m)?.id);
+    if (spoke) return false;
+    const missing = aiParticipants(m).filter((p) => !p.muted && !answered.has(p.id));
+    if (!missing.length) return false;
+    this.queue.push(...missing.map((p): QueueItem => ({ participantId: p.id, kind: 'speech', blind: true })));
+    return true;
+  }
+
+  /** Where a turn asked for during the blind round goes: after its last blind turn, so nobody's answer leaks into it. */
+  private afterBlind(): number {
+    let i = this.queue.length;
+    while (i > 0 && !this.queue[i - 1].blind) i--;
+    return i;
   }
 
   private beginClosing(): void {
     this.concludeRequested = false;
     this.pauseRequested = false;
+    this.blindAnswerDue = false;
     this.queue = [];
     const ais = aiParticipants(this.meeting).filter((p) => !p.muted);
     if (this.meeting.settings.closingStatements && ais.length) {
@@ -528,8 +587,9 @@ export class MeetingSession {
   private queueDirected(ids: string[]): void {
     if (!ids.length) return;
     const mentioned = new Set(ids);
-    this.queue = this.queue.filter((q) => !(q.kind === 'speech' && mentioned.has(q.participantId)));
-    this.queue.unshift(...ids.map((participantId): QueueItem => ({ participantId, kind: 'directed' })));
+    // During the blind round the mentioned still answer blind first, and reply to the human once it is over.
+    this.queue = this.queue.filter((q) => q.blind || !(q.kind === 'speech' && mentioned.has(q.participantId)));
+    this.queue.splice(this.afterBlind(), 0, ...ids.map((participantId): QueueItem => ({ participantId, kind: 'directed' })));
   }
 
   private async runTurn(item: QueueItem): Promise<Outcome> {
@@ -538,7 +598,7 @@ export class MeetingSession {
     if (!p || p.kind !== 'ai' || !p.provider) return 'ok';
     const messageId = randomUUID();
     const abort = new AbortController();
-    const turn: CurrentTurn = { messageId, participantId: p.id, kind: item.kind, abort, text: '', activity: 'thinking' };
+    const turn: CurrentTurn = { messageId, participantId: p.id, kind: item.kind, blind: item.blind, abort, text: '', activity: 'thinking' };
     this.current = turn;
     this.emit('turnStart', { messageId, participantId: p.id, kind: item.kind, round: m.round });
     this.emitState();
@@ -551,7 +611,7 @@ export class MeetingSession {
     try {
       const res = await this.deps.runTurn(p.provider, {
         systemPrompt: systemPrompt(m, p, item.kind, folders),
-        prompt: turnPrompt(m, p, item.kind, limits.maxTranscriptChars),
+        prompt: turnPrompt(m, p, item.kind, limits.maxTranscriptChars, !!item.blind),
         model: p.model ?? '',
         effort: p.effort ?? '',
         cwd: folders[0] ?? this.deps.neutralCwd(),
@@ -587,6 +647,7 @@ export class MeetingSession {
         text,
         round: m.round,
         ts: Date.now(),
+        blind: item.blind,
         model: res.model || p.model || undefined,
         durationMs: Date.now() - started,
         tokens: res.tokens,
@@ -605,6 +666,7 @@ export class MeetingSession {
             text: cleanResponse(partial, p, m),
             round: m.round,
             ts: Date.now(),
+            blind: item.blind,
             durationMs: Date.now() - started,
             interrupted: true,
           });
@@ -621,7 +683,7 @@ export class MeetingSession {
         text: message,
         round: m.round,
         ts: Date.now(),
-        retry: { participantId: p.id, turnKind: item.kind },
+        retry: { participantId: p.id, turnKind: item.kind, blind: item.blind },
       });
       return 'error';
     } finally {
@@ -709,7 +771,7 @@ export class MeetingSession {
 
   // ---------------------------------------------------------------- helpers
 
-  private appendHuman(text: string, attachments: string[] = []): void {
+  private appendHuman(text: string, attachments: string[] = [], blind = false): void {
     const human = humanOf(this.meeting);
     if (!human) return;
     const msg: MeetingMessage = {
@@ -719,6 +781,7 @@ export class MeetingSession {
       text,
       round: this.meeting.round,
       ts: Date.now(),
+      blind: blind || undefined,
       attachments: attachments.length ? attachments : undefined,
     };
     this.meeting.messages.push(msg);
