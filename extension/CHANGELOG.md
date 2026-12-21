@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-21)
 
 - **Blind first round.** In round 1 every invitee answers without seeing anyone else's answer; when you take the floor between rounds, you give yours first. From round 2 everyone sees every answer, marked *blind*. It is on for new meetings; turn it off in **How the meeting runs** or with `/blind off` to have invitees speak in turn from the start, as before. Exported minutes mark the blind answers.
 - **Debate only when needed.** When everyone gives the same answer in the blind round, by the chair's alignment map of it, the meeting stops and offers to skip the discussion and go straight to the conclusion (**Skip to the conclusion** or `/skip`); **Discuss anyway** starts round 2. On for new meetings; turn off **Skip the discussion when all agree** in **How the meeting runs** to always hold the discussion. It needs the blind first round and the alignment maps.

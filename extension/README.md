@@ -110,8 +110,8 @@ From a packaged build:
 
 ```sh
 npm install
-npm run package          # writes dist-vsix/dilemma-1.0.2.vsix
-code --install-extension dist-vsix/dilemma-1.0.2.vsix
+npm run package          # writes dist-vsix/dilemma-1.1.0.vsix
+code --install-extension dist-vsix/dilemma-1.1.0.vsix
 ```
 
 Then reload the VS Code window. If the `code` command isn't on your `PATH`, use **Extensions: Install from VSIX…** from the Command Palette instead.
