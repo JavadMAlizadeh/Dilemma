@@ -1,0 +1,45 @@
+{
+  "seats": [
+    {
+      "key": "A",
+      "vendor": "anthropic",
+      "provider": "claude",
+      "model": "haiku",
+      "effort": ""
+    },
+    {
+      "key": "B",
+      "vendor": "openai",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "key": "C",
+      "vendor": "google",
+      "provider": "antigravity",
+      "model": "gemini-4-hydrogen-low",
+      "effort": ""
+    }
+  ],
+  "chair": "A",
+  "rounds": 3,
+  "scK": 5,
+  "responseLength": "standard",
+  "timeoutMs": 600000,
+  "maxTranscriptChars": 60000,
+  "perProvider": {
+    "claude": 4,
+    "codex": 4,
+    "antigravity": 4
+  },
+  "maxCalls": {
+    "claude": 400,
+    "codex": 400,
+    "antigravity": 400
+  },
+  "data": "hle_gold_mc.jsonl",
+  "singleIntro": "You are an expert answering a difficult multiple-choice question.",
+  "blindFirstRound": true,
+  "skipWhenAgreed": true
+}
