@@ -1,0 +1,13 @@
+# Key audit verdicts (sg_audit.py): id, verdict. Reasons in data/sg_audit_notes.md (gitignored).
+# Pilot items (never in the test), checked 2026-12-20 to test the method.
+7d42b5649bc5442ab9beac028ffef54a	wrong-key
+6dca5923b26540f3acb4d1fc19bfb9a0	unanswerable
+0a932ef251fc4ae7a7e8fe9eabbbc768	wrong-key
+2c72818ada73456890b740b4e7835522	multiple
+a57098d198404f749c388538edf8e1a3	wrong-key
+9a60606f6c354faea5683d30d64e61a2	unanswerable
+99a57a8ecb994d2398eeb11d5a4f4287	multiple
+62da6e22df794dc48a50728eb723356e	missing-info
+dc507584263a4e428db8e6f9c30c931e	multiple
+b72a981855974f42ac9aedff6d03cbd3	wrong-key
+b0a92c684f2e42588b3a0483fbb00608	wrong-key

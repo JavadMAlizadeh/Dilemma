@@ -1,0 +1,25 @@
+{
+  "seats": [
+    {
+      "key": "X",
+      "vendor": "openai",
+      "provider": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "high"
+    }
+  ],
+  "chair": "X",
+  "rounds": 3,
+  "scK": 5,
+  "responseLength": "standard",
+  "timeoutMs": 600000,
+  "maxTranscriptChars": 60000,
+  "perProvider": {
+    "codex": 4
+  },
+  "maxCalls": {
+    "codex": 400
+  },
+  "data": "supergpqa_hard.jsonl",
+  "singleIntro": "You are an expert in science and engineering answering a graduate-level multiple-choice question."
+}
