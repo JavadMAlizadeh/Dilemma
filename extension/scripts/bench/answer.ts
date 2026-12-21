@@ -18,6 +18,7 @@ interface Patterns {
   bare: RegExp;
   decisionOption: RegExp;
   decisionVerb: RegExp;
+  boldLast: RegExp;
 }
 
 const cache = new Map<string, Patterns>();
@@ -43,6 +44,8 @@ function patternsFor(letters: readonly Letter[]): Patterns {
       `\\b(?:[Rr]ecommends?|[Aa]dopts?|[Rr]ecommendation is|[Cc]onverged on|[Ss]ettled on|[Aa]greed on|[Aa]grees on|[Gg]oes with|[Cc]hose|[Cc]hoose|[Ss]elect|[Pp]ick|is)\\s*:?\\s+(?:[Oo]ption\\s+)?\\**[\\(\\[]?${L}[\\)\\]]?\\**(?=[\\s,.:;)*]|$)`,
       'g',
     ),
+    // A bold letter in the last line: "Hence the intended choice is **B**.", "**(C)**", "**D.**"
+    boldLast: new RegExp(`\\*\\*\\s*[\\(\\[]?${L}[\\)\\]]?\\.?\\s*\\*\\*`, 'g'),
   };
   cache.set(id, p);
   return p;
@@ -83,7 +86,16 @@ export function extractAnswer(text: string, letters: readonly Letter[] = LETTERS
   const lastLine = t.trim().split('\n').pop()?.trim() ?? '';
   const bare = p.bare.exec(lastLine);
   if (bare && (!p.strict || bare[1] === bare[1].toUpperCase())) return bare[1].toUpperCase() as Letter;
-  return lastMatch(p, p.option, t);
+  const option = lastMatch(p, p.option, t);
+  if (option) return option;
+  // Last resort (added for round 2, 2026-12-21): exactly one bold letter in the last line.
+  // It runs only when nothing above read a letter, so earlier readings never change.
+  const bold = new Set<Letter>();
+  p.boldLast.lastIndex = 0;
+  for (let m = p.boldLast.exec(lastLine); m; m = p.boldLast.exec(lastLine)) {
+    if (!p.strict || m[1] === m[1].toUpperCase()) bold.add(m[1].toUpperCase() as Letter);
+  }
+  return bold.size === 1 ? [...bold][0] : undefined;
 }
 
 /**

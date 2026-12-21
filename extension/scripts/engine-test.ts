@@ -684,9 +684,15 @@ const tests: [string, () => Promise<void>][] = [
         ['Reasoning.\n\n**F**', 'F'],
         ['So the correct answer is (F).', 'F'],
         ['I go with option H.', 'H'],
+        ['The offered choices are flawed. Hence the intended choice is **B**.', 'B'],
+        ['Reasoning.\nSo it must be **(G)**, not **(G)** again.', 'G'],
+        ['Either **B** or **C** fits.', undefined],
+        ['**B.** By the grid-minor theorem.\nThus C contains the grid.', undefined],
+        ['Answer: D\n\nThe last line mentions **B**.', 'D'],
       ];
       for (const [text, want] of tenCases) assert.equal(extractAnswer(text, ten), want, `A-J ${JSON.stringify(text)}`);
       assert.equal(extractAnswer('Answer: E'), undefined, 'GPQA reads only A to D');
+      assert.equal(extractAnswer('So the best fit is **C**.'), 'C', 'a bold letter in the last line, as a last resort');
       assert.equal(extractDecision('## Decision\nThe group recommends option H, 4.2 kJ.\n\n## Why\n- Option B fails.', ten), 'H');
       assert.equal(extractDecision('## Decision\nAnswer: J\n\n## Why\n- Option A fails.', ten), 'J');
       assert.equal(plurality(['A', 'B', 'A']), 'A');

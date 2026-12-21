@@ -29,6 +29,14 @@ the hard pool minus the pilot items, in a fixed random order (seed 20261221):
   writes items/sg_order.txt (every candidate, in audit order), items/sg_audit.txt (the first 250)
 The test takes the first N items in this order that pass the audit (sg_audit.py).
 
+Chosen instead (the user, 2026-12-21): HLE-Verified. The pool adds the Revision items whose
+question and key were both judged valid (only the rationale was revised); items with a revised
+question or key are left out. The test candidates are the pool minus the 30 Gold pilot items,
+in a fixed random order (seed 20261222):
+  reads  data/hle_verified/Revision_subset.part0*.parquet, data/hle_gold_mc.jsonl
+  writes data/hle_mc.jsonl (the pool, with a "subset" field), items/hle_order.txt
+The test takes the first N items in this order, N set at the freeze.
+
 data/ is gitignored (it quotes the questions); the item lists hold ids only, so they can be
 public. Pilot items are never used in the test.
 """
@@ -47,6 +55,7 @@ SEED = 20261220
 PILOT = 30
 ORDER_SEED = 20261221
 AUDIT_FIRST = 250
+HLE_ORDER_SEED = 20261222
 
 
 def write(name: str, pilot_name: str, out: list[dict]) -> None:
@@ -97,16 +106,10 @@ def supergpqa_order() -> None:
     print(f"sg_order.txt: {len(rest)} candidates; sg_audit.txt: the first {AUDIT_FIRST}")
 
 
-def hle_verified() -> None:
-    import pandas as pd  # pyarrow too
-
-    parts = sorted((DATA / "hle_verified").glob("Gold_subset.part0*.parquet"))
-    assert len(parts) == 5, parts
-    rows = [json.loads(x) for f in parts for x in pd.read_parquet(f)["json"]]
-    assert len(rows) == 668, len(rows)
-    out, skipped = [], collections.Counter()
+def hle_items(rows: list[dict], skipped: collections.Counter) -> list[dict]:
+    """Text-only multiple-choice rows with 5 to 10 options (A to J), as harness items."""
+    out = []
     for r in rows:
-        assert r["Verified_Classes"] == "Gold subset"
         if r["answer_type"] != "multipleChoice" or r["image"]:
             continue
         stem, sep, block = r["question"].rpartition("Answer Choices:")
@@ -132,8 +135,63 @@ def hle_verified() -> None:
                 "key": key,
             }
         )
-    print(f"HLE-Verified Gold: {len(rows)} items; skipped among text-only multiple choice: {dict(skipped)}")
+    return out
+
+
+def hle_rows(subset: str, count: int) -> list[dict]:
+    import pandas as pd  # pyarrow too
+
+    parts = sorted((DATA / "hle_verified").glob(f"{subset}_subset.part0*.parquet"))
+    assert len(parts) == 5, parts
+    rows = [json.loads(x) for f in parts for x in pd.read_parquet(f)["json"]]
+    assert len(rows) == count, len(rows)
+    assert all(r["Verified_Classes"] == f"{subset} subset" for r in rows)
+    return rows
+
+
+def hle_verified() -> None:
+    skipped = collections.Counter()
+    out = hle_items(hle_rows("Gold", 668), skipped)
+    print(f"HLE-Verified Gold: skipped among text-only multiple choice: {dict(skipped)}")
     write("hle_gold_mc.jsonl", "hle_pilot.txt", out)
+
+
+def hle_pool() -> None:
+    """Chosen (the user, 2026-12-21): Gold plus the Revision items whose question and key were both
+    judged valid (only the rationale was revised). The 30 Gold pilot items are left out of the test."""
+    rows = hle_rows("Revision", 1143)
+    valid = []
+    for r in rows:
+        meta = r["verify_meta_info"]
+        if meta["problem_verify"]["is_valid"] == 1 and meta["answer_verify"]["is_valid"] == 1:
+            assert str(r.get("original_question", r["question"])).strip() == r["question"].strip(), r["id"]
+            assert str(r.get("original_answer", r["answer"])).strip() == r["answer"].strip(), r["id"]
+            valid.append(r)
+    skipped = collections.Counter()
+    revision = hle_items(valid, skipped)
+    print(f"HLE-Verified Revision, question and key valid: {len(revision)} items; skipped: {dict(skipped)}")
+    gold = [json.loads(l) for l in open(DATA / "hle_gold_mc.jsonl", encoding="utf-8") if l.strip()]
+    for x in gold:
+        x["subset"] = "gold"
+    for x in revision:
+        x["subset"] = "revision"
+    out = gold + revision
+    ids = [x["id"] for x in out]
+    assert len(set(ids)) == len(ids)
+    with open(DATA / "hle_mc.jsonl", "w", encoding="utf-8") as f:
+        for item in out:
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    pilot = set((ITEMS / "hle_pilot.txt").read_text().split())
+    assert len(pilot) == PILOT and pilot <= set(ids)
+    rest = sorted(i for i in ids if i not in pilot)
+    random.Random(HLE_ORDER_SEED).shuffle(rest)
+    (ITEMS / "hle_order.txt").write_text("\n".join(rest) + "\n")
+    by_id = {x["id"]: x for x in out}
+    print(f"hle_mc.jsonl: {len(out)} items ({len(gold)} Gold, {len(revision)} Revision); "
+          f"key balance {dict(sorted(collections.Counter(x['key'] for x in out).items()))}")
+    print("  options", dict(sorted(collections.Counter(len(x["choices"]) for x in out).items())))
+    print(f"hle_order.txt: {len(rest)} test candidates", collections.Counter(by_id[i]["subset"] for i in rest))
+    print("  domains", collections.Counter(by_id[i]["domain"] for i in rest).most_common())
 
 
 def mmlupro() -> None:
@@ -163,3 +221,4 @@ if __name__ == "__main__":
     supergpqa_order()
     mmlupro()
     hle_verified()
+    hle_pool()
