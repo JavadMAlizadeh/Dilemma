@@ -12,6 +12,8 @@ import { deviceCode, signInLink, wantsPastedCode } from '../src/providers/signIn
 import { cloudLocalName, isCloudName, prettyCloudName } from '../src/shared/models';
 import { parseAlignment } from '../src/meeting/alignment';
 import { ALL_LETTERS, extractAnswer, extractDecision, pairAgreement, plurality } from './bench/answer';
+import { driveMeeting } from './bench/drive';
+import { isToolActivity, LIMIT_RE, resetDelay } from './bench/limits';
 import { createMeeting, normalizeMeeting, renameAutoSeats } from '../src/meeting/factory';
 import { buildArgs, splitCommand } from '../src/providers/command';
 import { contextFor, effortsFor, ThinkFilter } from '../src/providers/ollama/adapter';
@@ -545,6 +547,60 @@ const tests: [string, () => Promise<void>][] = [
         const s = await settled(session);
         assert.deepEqual(s.skipOffer, offered ? { position: 'Option A', count: 4 } : undefined, `host in ${sam}`);
       }
+    },
+  ],
+  [
+    'bench harness: takes the skip offer and drives the meeting to its conclusion',
+    async () => {
+      const agree = { Ada: 'G1', Max: 'G1', Nova: 'G1' };
+      const taken = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true, r1: agree });
+      assert.deepEqual(await driveMeeting(taken.session), { skipOffer: { position: 'Option A', count: 3 } });
+      assert.deepEqual(seq(taken.calls), ['Ada:blind', 'Max:blind', 'Nova:blind', 'Ada:conclusion']);
+      assert.equal(taken.meeting.status, 'concluded');
+      assert.ok((taken.meeting.alignment ?? []).some((x) => x.stage === 'final'), 'resolves only once the final map is in');
+      const apart = setup({ rounds: 2, closing: false, blind: true, alignment: true, skip: true });
+      assert.deepEqual(await driveMeeting(apart.session), {});
+      assert.equal(seq(apart.calls).length, 7);
+      assert.equal(apart.meeting.status, 'concluded');
+      const inTurn = setup({ rounds: 2, closing: false, alignment: true, r1: agree });
+      assert.deepEqual(await driveMeeting(inTurn.session), {}, 'round 1 harness settings: no blind round, no offer');
+      assert.deepEqual(seq(inTurn.calls), ['Ada:speech', 'Max:speech', 'Nova:speech', 'Ada:speech', 'Max:speech', 'Nova:speech', 'Ada:conclusion']);
+    },
+  ],
+  [
+    'bench harness: usage-limit messages and when the quota resets',
+    async () => {
+      for (const msg of [
+        "You've hit your weekly limit · resets 10am (America/New_York) · out of usage credits",
+        "You've hit your 5-hour limit · resets 7am (America/New_York) · out of usage credits",
+        'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h58m56s.',
+        'Error: 429 Too Many Requests',
+      ]) assert.ok(LIMIT_RE.test(msg), msg);
+      for (const msg of ['Claude Code process exited with code 1', 'Timed out after 600 s', 'returned no answer']) assert.ok(!LIMIT_RE.test(msg), msg);
+      // 2026-12-21 15:30 in New York (EST, UTC-5) is 20:30 UTC.
+      const now = Date.UTC(2026, 11, 21, 20, 30);
+      const h = 3_600_000;
+      assert.equal(resetDelay('Resets in 3h58m56s.', now), 3 * h + 58 * 60_000 + 56_000);
+      assert.equal(resetDelay('try again in 35m', now), 35 * 60_000);
+      assert.equal(resetDelay("You've hit your weekly limit · resets 10am (America/New_York) · out of usage credits", now), 18.5 * h, 'the next 10am in New York');
+      assert.equal(resetDelay('resets 7:45pm (America/New_York)', now), 4.25 * h, 'later the same day');
+      assert.equal(resetDelay('resets 10am (Europe/Berlin)', now), 12.5 * h, 'another zone: 21:30 in Berlin now');
+      assert.equal(resetDelay('resets Wed 10am (America/New_York)', now), 42.5 * h, 'a weekday: Monday now');
+      assert.equal(resetDelay('resets Dec 24, 10am (America/New_York)', now), 66.5 * h);
+      // Summer time in New York starts 2027-03-14: from 7am EST on the 13th to 10am EDT on the 15th is 50 hours, not 51.
+      assert.equal(resetDelay('resets Mar 15, 10am (America/New_York)', Date.UTC(2027, 2, 13, 12)), 50 * h, 'across the switch to summer time');
+      assert.equal(resetDelay('resets 10am (Not/AZone)', now) !== undefined, true, 'an unknown zone falls back to the local one');
+      assert.equal(resetDelay('quota exceeded', now), undefined);
+      assert.equal(resetDelay('Resets in 55h14m7s.', now), (55 * 60 + 14) * 60_000 + 7000);
+      assert.equal(resetDelay('Resets in 300h.', now), undefined, 'longer than 8 days: a misparse');
+    },
+  ],
+  [
+    'bench harness: tool use is told apart from thinking',
+    async () => {
+      assert.equal(isToolActivity('thinking'), false);
+      assert.equal(isToolActivity('loading the model'), false);
+      for (const label of ['running ls -la', 'searching the web', 'calling fetch', 'reading src/app.ts']) assert.equal(isToolActivity(label), true, label);
     },
   ],
   [

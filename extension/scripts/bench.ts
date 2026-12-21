@@ -16,7 +16,7 @@
 //
 // Output, under benchmark/runs/<run>/ (gitignored: it quotes the questions):
 //   units/<cond>/<item>__r<rep>.json   one finished unit, everything the analysis needs
-//   calls.jsonl                        one line per model call (prompt hash, model, CLI version, latency, raw text)
+//   calls.jsonl                        one line per model call (prompt hash, model, CLI version, latency, tools, raw text)
 // A unit that finished is never run again, so a stopped run resumes where it left off.
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -38,8 +38,11 @@ import { OllamaService } from '../src/providers/ollama/service';
 import { ProviderRegistry } from '../src/providers/registry';
 import { TurnError, type Logger, type ProviderSettings, type TurnRequest, type TurnResult } from '../src/providers/types';
 import { PARTICIPANT_COLORS, PERSONA_PRESETS } from '../src/shared/presets';
+import { reliabilityGap, reliabilityLabel } from '../src/shared/reliability';
 import type { AlignmentSnapshot, Meeting, Participant, ProviderInfo } from '../src/shared/types';
 import { ALL_LETTERS, extractAnswer, extractDecision, LETTERS, pairAgreement, plurality, type Letter } from './bench/answer';
+import { driveMeeting } from './bench/drive';
+import { isToolActivity, LIMIT_RE, resetDelay, TRANSIENT_RE } from './bench/limits';
 
 // ------------------------------------------------------------------ config and arguments
 
@@ -64,6 +67,18 @@ interface BenchConfig {
   data?: string;
   /** First line of the single-answer system prompt (default GPQA's, round 1). */
   singleIntro?: string;
+  /**
+   * Debates open with a blind round (Dilemma 1.1.0): every member answers round 1 without seeing
+   * anyone else's answer. Left out, or false: members speak in turn and see earlier answers, as
+   * Dilemma 1.0.x and the frozen round 1 harness did.
+   */
+  blindFirstRound?: boolean;
+  /**
+   * With blindFirstRound: when the chair's map of round 1 puts every member in one group, the
+   * meeting offers to skip the discussion and the harness takes the offer (Dilemma 1.1.0). Left out,
+   * or false: every debate runs all its rounds.
+   */
+  skipWhenAgreed?: boolean;
   /** Calls in flight at once, per provider. */
   perProvider: Record<string, number>;
   /** Stop scheduling units once a provider has made this many calls in this run (all invocations). */
@@ -226,18 +241,6 @@ function countExistingCalls(): void {
   }
 }
 
-const LIMIT_RE = /rate.?limit|usage limit|limit reached|hit your limit|too many requests|\b429\b|quota|resets? (at|in)|try again (later|in)|overloaded|\b529\b|capacity/i;
-const TRANSIENT_RE = /timed? ?out|took longer|ECONNRESET|ETIMEDOUT|socket hang up|network|\b50[0234]\b|internal server error|exited with code|returned no answer|empty answer|stream/i;
-
-/** Milliseconds until a quota resets, from "Resets in 4h1m2s" / "try again in 35m", if the message says. */
-export function resetDelay(message: string): number | undefined {
-  const m = /(?:resets?|try again)\s+in\s+((?:\d+\s*[hms]\w*\s*)+)/i.exec(message);
-  if (!m) return undefined;
-  let ms = 0;
-  for (const [, n, unit] of m[1].matchAll(/(\d+)\s*([hms])/gi)) ms += Number(n) * (unit.toLowerCase() === 'h' ? 3_600_000 : unit.toLowerCase() === 'm' ? 60_000 : 1000);
-  return ms > 0 && ms < 8 * 86_400_000 ? ms : undefined;
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 
@@ -262,8 +265,17 @@ async function call(provider: string, req: TurnRequest, meta: CallMeta): Promise
     const started = Date.now();
     let res: TurnResult | undefined;
     let error: string | undefined;
+    // Every tool call the provider reports (a command, a file read, a web search), in order.
+    const tools: string[] = [];
+    const watched: TurnRequest = {
+      ...req,
+      onActivity: (label) => {
+        if (isToolActivity(label)) tools.push(label);
+        req.onActivity?.(label);
+      },
+    };
     try {
-      res = await gates.get(provider)!.run(() => registry.runTurn(provider, req));
+      res = await gates.get(provider)!.run(() => registry.runTurn(provider, watched));
     } catch (err) {
       error = err instanceof Error ? err.message + (err instanceof TurnError && err.detail ? `\n${err.detail}` : '') : String(err);
     }
@@ -281,6 +293,7 @@ async function call(provider: string, req: TurnRequest, meta: CallMeta): Promise
       ms: Date.now() - started,
       tokens: res?.tokens,
       costUsd: res?.costUsd,
+      tools,
       attempt,
       ok: !!res,
       error,
@@ -440,6 +453,8 @@ function buildMeeting(item: Item, condition: string): { meeting: Meeting; seats:
     chairId: cfg.chair,
     workspaceAccess: false,
     trackAlignment: true,
+    blindFirstRound: cfg.blindFirstRound ?? false,
+    skipWhenAgreed: cfg.skipWhenAgreed ?? false,
   };
   return { meeting: m, seats };
 }
@@ -463,15 +478,33 @@ function mapOf(s: AlignmentSnapshot): object {
 /** What the analysis reads off a finished meeting: answers per round, maps, the conclusion. */
 function summarize(m: Meeting, letters: readonly Letter[]): Record<string, unknown> {
   const ais = m.participants.filter((p) => p.kind === 'ai').map((p) => p.id);
+  // A speech's place in its round's speaking order, from 1; null for the conclusion.
+  const spoken = new Map<number, number>();
   const turns = m.messages
     .filter((x) => x.kind === 'speech' || x.kind === 'conclusion')
     .filter((x) => x.speakerId !== 'you')
-    .map((x) => ({ seat: x.speakerId, round: x.round, kind: x.kind, answer: extractAnswer(x.text, letters) ?? null, ms: x.durationMs, model: x.model, tokens: x.tokens ?? null }));
+    .map((x) => {
+      const position = x.kind === 'speech' ? (spoken.get(x.round) ?? 0) + 1 : null;
+      if (position !== null) spoken.set(x.round, position);
+      return {
+        seat: x.speakerId,
+        round: x.round,
+        kind: x.kind,
+        position,
+        blind: !!x.blind,
+        answer: extractAnswer(x.text, letters) ?? null,
+        ms: x.durationMs,
+        model: x.model,
+        tokens: x.tokens ?? null,
+      };
+    });
   const rounds: Record<string, unknown>[] = [];
   for (let r = 1; r <= m.round; r++) {
     const answers = ais.map((id) => turns.find((t) => t.round === r && t.kind === 'speech' && t.seat === id)?.answer ?? undefined);
+    const speeches = turns.filter((t) => t.round === r && t.kind === 'speech');
     rounds.push({
       round: r,
+      blind: speeches.length > 0 && speeches.every((t) => t.blind),
       answers: Object.fromEntries(ais.map((id, i) => [id, answers[i] ?? null])),
       plurality: plurality(answers, [answers[ais.indexOf(m.settings.chairId)]]) ?? null,
       agreement: pairAgreement(answers) ?? null,
@@ -481,6 +514,7 @@ function summarize(m: Meeting, letters: readonly Letter[]): Record<string, unkno
   return {
     order: ais,
     chair: m.settings.chairId,
+    skipped: m.messages.some((x) => x.kind === 'system' && x.text.startsWith('Discussion skipped')),
     turns,
     rounds,
     maps: (m.alignment ?? []).map(mapOf),
@@ -495,7 +529,7 @@ async function runDebate(item: Item, condition: string, unit: string): Promise<P
   const session = new MeetingSession(meeting, {
     runTurn: (provider, req) => {
       calls++;
-      const role = req.jsonSchema ? 'map' : req.prompt.includes('official conclusion') ? 'conclusion' : 'turn';
+      const role = req.jsonSchema ? 'map' : req.prompt.includes('official conclusion') ? 'conclusion' : req.prompt.includes('Round 1 is blind') ? 'turn:blind' : 'turn';
       return call(provider, req, { unit, item: item.id, condition, rep, role });
     },
     save: () => undefined,
@@ -504,20 +538,22 @@ async function runDebate(item: Item, condition: string, unit: string): Promise<P
     neutralCwd: () => ROOM,
     limits: () => ({ timeoutMs: cfg.timeoutMs, maxTranscriptChars: cfg.maxTranscriptChars }),
   });
-  await new Promise<void>((resolve) => {
-    session.on('state', (s) => {
-      if (!s.running && !s.analyzing.length && (meeting.status === 'concluded' || s.awaitingUser)) resolve();
-    });
-    session.start();
-  });
+  const { skipOffer } = await driveMeeting(session);
   session.dispose();
   const errors = meeting.messages.filter((x) => x.kind === 'error').map((x) => x.text);
   if (meeting.status !== 'concluded' || errors.length) {
     throw new Error(`meeting did not conclude: ${errors.join(' | ') || meeting.status}`);
   }
+  // What Dilemma 1.1.0 shows under the conclusion: the reliability label, or why there is none.
+  const label = reliabilityLabel(meeting);
   return {
     seats: seats.map((s) => ({ key: s.key, vendor: s.vendor, provider: s.provider, model: s.model, effort: s.effort, role: s.role ?? null })),
+    blindFirstRound: !!meeting.settings.blindFirstRound,
+    skipWhenAgreed: !!meeting.settings.skipWhenAgreed,
+    skipOffer: skipOffer ?? null,
     ...summarize(meeting, lettersOf(item)),
+    label: label ? { consensus: label.consensus, min: label.band.min, max: label.max, percent: label.percent } : null,
+    labelGap: label ? null : reliabilityGap(meeting) ?? null,
     calls,
     meeting,
   };
