@@ -19,6 +19,7 @@ interface Patterns {
   decisionOption: RegExp;
   decisionVerb: RegExp;
   boldLast: RegExp;
+  boldFirst: RegExp;
 }
 
 const cache = new Map<string, Patterns>();
@@ -46,6 +47,8 @@ function patternsFor(letters: readonly Letter[]): Patterns {
     ),
     // A bold letter in the last line: "Hence the intended choice is **B**.", "**(C)**", "**D.**"
     boldLast: new RegExp(`\\*\\*\\s*[\\(\\[]?${L}[\\)\\]]?\\.?\\s*\\*\\*`, 'g'),
+    // A reply that opens with a bold letter: "**D) Recursively enumerable …**", "**(B)**", "**C.** Because…"
+    boldFirst: new RegExp(`^\\*\\*\\s*[\\(\\[]?${L}(?:[\\)\\]\\.:]|\\s*\\*\\*)`),
   };
   cache.set(id, p);
   return p;
@@ -95,7 +98,14 @@ export function extractAnswer(text: string, letters: readonly Letter[] = LETTERS
   for (let m = p.boldLast.exec(lastLine); m; m = p.boldLast.exec(lastLine)) {
     if (!p.strict || m[1] === m[1].toUpperCase()) bold.add(m[1].toUpperCase() as Letter);
   }
-  return bold.size === 1 ? [...bold][0] : undefined;
+  if (bold.size === 1) return [...bold][0];
+  if (bold.size > 1) return undefined;
+  // Then (added at the official benchmark's freeze, 2026-12-21): a reply that opens with a
+  // single bold letter and gives none anywhere else that the rules above read.
+  const firstLine = t.trim().split('\n')[0].trim();
+  const first = p.boldFirst.exec(firstLine);
+  if (first && (!p.strict || first[1] === first[1].toUpperCase()) && accepts(p, first, firstLine)) return first[1].toUpperCase() as Letter;
+  return undefined;
 }
 
 /**

@@ -743,7 +743,12 @@ const tests: [string, () => Promise<void>][] = [
         ['The offered choices are flawed. Hence the intended choice is **B**.', 'B'],
         ['Reasoning.\nSo it must be **(G)**, not **(G)** again.', 'G'],
         ['Either **B** or **C** fits.', undefined],
-        ['**B.** By the grid-minor theorem.\nThus C contains the grid.', undefined],
+        ['**B.** By the grid-minor theorem.\nThus C contains the grid.', 'B'],
+        ['**D) Recursively enumerable subsets of the naturals**\n\nThe set is r.e. but not recursive.', 'D'],
+        ['**(C)**\nBecause the mass cancels.', 'C'],
+        ['**A proton** carries the charge.\nSo nothing more to add.', undefined],
+        ['**Analysis.** The rate doubles.\nNo option fits.', undefined],
+        ['**B)** First thought.\nOn reflection, Answer: E', 'E'],
         ['Answer: D\n\nThe last line mentions **B**.', 'D'],
       ];
       for (const [text, want] of tenCases) assert.equal(extractAnswer(text, ten), want, `A-J ${JSON.stringify(text)}`);

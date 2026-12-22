@@ -1,0 +1,30 @@
+item,subset,domain,S-A,S-B,S-C,Blind vote,MD 1.0.2,MD 1.1.0
+hle-66f864c8f7c10f2d2ba396df,gold,Computer Science/AI,0,0,1,1,1,1
+hle-6739e06f5a81384176dd28cd,gold,Math,1,1,0,1,1,1
+hle-66fc5e611f5f3f3b48ae9566,gold,Biology/Medicine,0,1,1,1,1,1
+hle-671f1f0bb0b665acec70c3aa,gold,Physics,0,0,0,0,0,0
+hle-672403fa5461772b24b2e651,gold,Biology/Medicine,0,0,1,0,0,1
+hle-673af092fa64168165769f1e,gold,Biology/Medicine,1,0,1,1,1,1
+hle-671f1f4ae38f776acdad8a77,gold,Math,1,0,1,1,1,1
+hle-671805c78b88f01935b58255,gold,Computer Science/AI,0,0,0,0,0,0
+hle-673b0fb5fa1e03dfc8513c37,gold,Math,1,0,1,1,1,1
+hle-672302db3fe7fa5018b75c16,gold,Computer Science/AI,1,0,1,1,1,1
+hle-66e883265ab37f0a7da089be,gold,Other,1,0,1,1,1,0
+hle-670c83ba4aece479236947cb,gold,Biology/Medicine,1,0,1,1,1,1
+hle-673a2f99b526858a94683ad1,gold,Math,1,0,1,1,1,1
+hle-66e946fbb78e263c565b17e3,gold,Humanities/Social Science,0,0,1,1,0,0
+hle-671f39dcd579cf064f22d3c1,gold,Biology/Medicine,1,0,1,1,1,1
+hle-67191b3025b51504c14dd870,gold,Math,1,0,1,1,1,1
+hle-670edc9dbddc0cfe673272c8,gold,Chemistry,1,0,0,1,0,0
+hle-6732d91a87eb8fc773aaf2c0,gold,Math,0,0,1,1,1,1
+hle-6718577ca88093a75026b186,gold,Humanities/Social Science,1,1,1,1,1,1
+hle-670d72c4940c45ae0e301c02,gold,Computer Science/AI,0,1,1,1,1,1
+hle-67364d570965d02f400bb6d2,gold,Humanities/Social Science,1,0,1,1,1,1
+hle-66f27d65a40482f6012a4006,gold,Humanities/Social Science,0,0,0,0,0,0
+hle-671adfc8fa568baec778580e,gold,Math,1,0,1,1,1,1
+hle-67015d62777a275ca50eb18b,gold,Humanities/Social Science,0,0,1,0,1,1
+hle-671906908b9cbfc7b2fd972c,gold,Computer Science/AI,1,1,1,1,1,1
+hle-67393de74954110962f03245,gold,Biology/Medicine,0,0,0,0,0,0
+hle-67038476397cc8defc4de8ff,gold,Computer Science/AI,0,0,1,1,1,1
+hle-673d6d05b7ef4f8f44830921,gold,Humanities/Social Science,0,0,1,1,1,1
+hle-66e8b578d0c1f7390bad120c,gold,Computer Science/AI,0,0,1,0,0,0
