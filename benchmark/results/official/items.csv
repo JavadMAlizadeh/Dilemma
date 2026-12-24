@@ -1,0 +1,201 @@
+item,subset,domain,S-A,S-B,S-C,Blind vote,MD 1.0.2,MD 1.1.0
+hle-67225b0a9e5897be2aec5257,gold,Physics,0,0,1,1,1,1
+hle-66fb931a089552943999ce86,revision,Math,0,0,0,0,0,0
+hle-676433a3921b0ce4e14c557f,revision,Computer Science/AI,0,0,0,0,0,0
+hle-672bca9fab085c84b90e223d,revision,Biology/Medicine,0,0,1,1,1,1
+hle-671aad4a17615f09eab6fe3d,revision,Math,1,0,1,1,1,1
+hle-66ed5f1e85adbeda9f978022,gold,Other,0,1,0,1,0,1
+hle-672309a572e4abc960be3774,gold,Computer Science/AI,0,0,0,0,0,0
+hle-67264341699c78200b0177e5,revision,Computer Science/AI,1,0,1,1,1,1
+hle-671808958b88f01935b5825a,revision,Chemistry,1,0,1,1,1,1
+hle-671f449c879059a81a74468c,gold,Other,0,0,1,0,1,1
+hle-67372744600c9c0daa5d8f3f,gold,Biology/Medicine,0,0,1,1,1,1
+hle-673818e39b3842b34824240d,gold,Physics,1,0,1,0,0,1
+hle-673b026a4fa2c1cad72e2e28,gold,Math,0,0,1,1,1,1
+hle-67018145e8c125b41caa9ee3,revision,Biology/Medicine,0,0,1,0,0,0
+hle-677da0a433769e54d305f23c,gold,Physics,0,0,1,0,0,1
+hle-671f3821d579cf064f22d3bd,gold,Other,0,1,0,0,0,1
+hle-66efa01e327e4a95dc760d01,gold,Biology/Medicine,1,1,1,1,1,1
+hle-672e1ba8e62456d8519fb95b,revision,Computer Science/AI,0,0,0,0,1,0
+hle-671ab94ffad7ae30b89eff8f,revision,Biology/Medicine,0,0,1,0,1,0
+hle-67249d57d91756473725533a,gold,Computer Science/AI,1,0,0,0,0,0
+hle-66ea29ab7131229007ccbd9d,gold,Biology/Medicine,0,1,0,0,0,0
+hle-670f00dc79750a6c73259f4d,gold,Biology/Medicine,1,0,1,1,1,1
+hle-6723a613f747d32c6b0b65dc,gold,Chemistry,0,0,0,0,0,0
+hle-671eeb53c1a668a6c81e5993,gold,Engineering,0,0,0,0,0,0
+hle-6766662d37a605e5d7cb9ee8,gold,Biology/Medicine,0,0,0,0,1,0
+hle-672179e4c8cc0ac89395e8d0,gold,Biology/Medicine,0,0,0,1,0,0
+hle-672378554b5264ad52901028,revision,Biology/Medicine,0,0,1,1,1,1
+hle-6724ed87a36a8ef783edc2ec,revision,Math,1,0,1,1,1,1
+hle-671dc2145167d65f41c86c58,gold,Math,1,0,1,1,1,1
+hle-671c0d6f66154e5cf55994de,revision,Chemistry,1,0,1,1,1,1
+hle-673e66f59f77eeca0292a3b8,revision,Math,1,1,1,1,1,1
+hle-672bb2605a3e88050ba2cef8,revision,Biology/Medicine,0,1,0,0,0,0
+hle-6716afcdb8bcd4d88c34cd1d,gold,Math,1,0,1,1,1,1
+hle-671901f58b9cbfc7b2fd9723,revision,Math,0,0,0,0,1,1
+hle-671f40348b7ca154256661c6,gold,Biology/Medicine,1,0,1,1,1,1
+hle-6725e42052e181595c8bf328,gold,Physics,1,1,1,1,1,1
+hle-6724db7012a8d5ea6a619372,revision,Biology/Medicine,0,0,1,1,1,1
+hle-671fc9508c7c5056012df16a,gold,Other,0,0,0,0,0,0
+hle-671a947c9deaf77048dcc8b7,revision,Biology/Medicine,1,0,0,1,1,1
+hle-672614260019e08d7f82b2d0,gold,Math,0,0,0,0,0,0
+hle-6719c737e08d3c6d7fa52736,gold,Computer Science/AI,1,0,1,1,1,1
+hle-6725e8e30a7e4f593d9c716f,gold,Math,0,0,1,1,1,0
+hle-6709a557139851f6bbbd7a5a,gold,Humanities/Social Science,0,0,0,0,0,0
+hle-671fc9d46c5d3903234cd391,gold,Other,0,0,1,0,1,1
+hle-66ffaae1068d942d32104650,gold,Math,1,0,0,0,0,0
+hle-67254a56046774791d0f1a41,revision,Biology/Medicine,1,1,1,1,0,1
+hle-67241d9a1e38e5f4e7b2b183,gold,Computer Science/AI,0,0,1,0,0,0
+hle-671ac641136758472327f851,revision,Biology/Medicine,0,0,0,0,0,0
+hle-67169906187dc7ac4a7ae1a8,gold,Physics,1,0,0,1,0,0
+hle-66fcf077c494ec3fe0ed5635,gold,Other,1,0,1,1,1,1
+hle-66f0f4efd23ed0ac5f43b25f,revision,Biology/Medicine,0,0,0,0,0,0
+hle-67255d0e51c2cc162e5b53e4,revision,Chemistry,0,0,0,0,0,0
+hle-671f2b0ee38f776acdad8aa1,gold,Biology/Medicine,0,0,1,0,1,0
+hle-66edc60801af2a724035ad4b,gold,Biology/Medicine,0,1,1,1,1,1
+hle-671abddb40e08981d8fd796a,revision,Biology/Medicine,0,0,0,0,0,0
+hle-672c033ff576aed47449d75f,revision,Chemistry,0,1,1,1,1,1
+hle-66fda7a057cea4445778e88a,revision,Biology/Medicine,0,0,1,0,0,1
+hle-66ec3eb19c00ffe17adfde9f,gold,Humanities/Social Science,1,0,1,1,1,1
+hle-671d4dc4a37bbf6a4bccbd9e,gold,Math,0,0,1,1,1,1
+hle-66ff063787bfb80443d02df6,gold,Biology/Medicine,0,0,0,0,0,0
+hle-671f34ddd50b0306ddc17a41,revision,Biology/Medicine,1,0,1,1,0,1
+hle-67238a4a22fbf3820373cb44,gold,Other,0,0,0,1,0,0
+hle-66e8d3ed713a83e8aeddc2f5,revision,Computer Science/AI,1,0,1,1,1,1
+hle-6730f3c006cd33fe46ca2dfe,revision,Chemistry,1,0,1,0,0,0
+hle-6767969869b88c321c96665a,revision,Biology/Medicine,1,0,0,0,0,1
+hle-6734346cf3950859f67019af,gold,Humanities/Social Science,1,1,1,1,1,1
+hle-671abf7f136758472327f840,revision,Math,1,0,1,1,1,1
+hle-67253c33ad98e94b47ea3477,gold,Biology/Medicine,1,1,1,0,1,1
+hle-671bea6afd01315eb4f1c376,revision,Biology/Medicine,0,0,0,0,0,0
+hle-67367227d9ae2dd73efeded6,gold,Computer Science/AI,0,0,0,1,0,0
+hle-66ee0b4d95cd6c1ce2259e50,revision,Biology/Medicine,0,0,1,0,0,0
+hle-6708336666bc940886b27312,gold,Math,1,0,1,1,1,1
+hle-6774abe2c935e3922327ff5e,gold,Biology/Medicine,0,0,1,0,0,1
+hle-670ee20c997568ed42988705,revision,Math,0,0,1,1,0,0
+hle-6720fcd2198910fd26b01218,revision,Biology/Medicine,0,0,1,0,0,0
+hle-670f39dc1dcaeb830ff6231f,gold,Humanities/Social Science,1,1,1,1,1,1
+hle-6722c0ddd60ad77b5374fdc9,revision,Biology/Medicine,0,0,1,0,0,0
+hle-672eff1c72cfb81d78f82cdb,revision,Biology/Medicine,0,0,0,0,0,0
+hle-66fcf48f6da31bbbe3d17e72,gold,Math,1,0,1,1,1,1
+hle-671c6a1aacee876e82d4bc0e,gold,Humanities/Social Science,0,0,0,0,0,0
+hle-6717dd24e8666ff79cdd82b0,gold,Computer Science/AI,1,0,1,1,1,1
+hle-671ef4bd6edc2afd6995897b,gold,Engineering,1,0,1,1,1,1
+hle-671f23ab12f081da543ed684,revision,Biology/Medicine,0,0,1,1,0,1
+hle-672528b1fc012fdec7fc63c8,gold,Humanities/Social Science,0,0,1,1,1,1
+hle-6725fe6b26992c47ce3a7ef5,gold,Math,1,0,1,1,1,1
+hle-6715beb7b3287d3dd4db03e6,gold,Humanities/Social Science,0,1,1,1,1,1
+hle-6720cd0acf47ec0733864dd8,revision,Chemistry,0,0,1,1,1,1
+hle-6706c88503718618700edfbc,gold,Math,0,1,1,1,1,1
+hle-671f0c2578ab3005e439aeba,gold,Biology/Medicine,1,0,1,1,1,1
+hle-66fcde117e54294eb4a8fbba,revision,Biology/Medicine,0,0,0,0,0,0
+hle-67381a8ee4ea03183132a559,gold,Humanities/Social Science,1,0,1,1,1,1
+hle-67257157c16289d7e113915b,gold,Chemistry,0,1,1,0,1,0
+hle-673a76559e89466aa6433f66,gold,Humanities/Social Science,0,1,1,1,1,1
+hle-6721c8e11b5a8e4cb0e9079b,gold,Humanities/Social Science,0,1,1,1,1,1
+hle-66fcbff58d68a0bf3cafb696,revision,Chemistry,1,0,0,0,1,0
+hle-6720e064a9e1d1cc990cc8e0,revision,Computer Science/AI,0,0,1,1,1,1
+hle-673c138655928a6b1b360ada,gold,Math,1,0,1,1,1,1
+hle-6716e894e9b87625209506ca,revision,Biology/Medicine,1,0,1,1,1,1
+hle-67217fba262eafa82562cc2c,gold,Other,1,0,0,0,0,0
+hle-671dba3e5102c27a58a6c501,revision,Chemistry,0,0,1,1,1,0
+hle-66fe596c0eeb4521791d31ef,revision,Biology/Medicine,0,0,1,0,0,0
+hle-672ba16ae227dfbd739cfcc3,revision,Chemistry,0,0,1,0,1,1
+hle-6736a9b0b949d548db8da965,gold,Biology/Medicine,0,0,0,0,0,0
+hle-6722e21ca33cee8da62128a4,revision,Math,0,0,1,1,0,1
+hle-675aa6e703e9471764dfedd2,gold,Other,0,0,1,0,1,1
+hle-6723ac21af0a31f10468be05,gold,Computer Science/AI,0,0,1,1,0,1
+hle-6738df8c201a2bd66499797a,revision,Biology/Medicine,0,0,0,0,0,0
+hle-6722e2aa59f0f83e64e054ed,revision,Math,1,0,1,0,1,1
+hle-672368e4c08f59acd19d8353,gold,Humanities/Social Science,1,0,1,1,1,1
+hle-670f241acb7ead88385e0ca0,gold,Math,1,0,0,0,0,0
+hle-672ff71e724ca22f42c0ff85,gold,Biology/Medicine,0,0,1,1,0,0
+hle-671dd6cd91a438f6811f5108,revision,Biology/Medicine,0,0,0,0,0,0
+hle-674761ffca5b554156dc9037,gold,Other,0,0,1,1,1,1
+hle-6725b1b58255543498bdcbd1,revision,Biology/Medicine,1,0,1,1,1,1
+hle-670c8b10148f2a113537c8f6,gold,Math,1,0,1,1,1,1
+hle-6724955b1dc5c59953c463ec,gold,Other,0,0,1,1,1,1
+hle-672538bc6d762e2b5184b6cf,gold,Computer Science/AI,0,1,0,0,0,0
+hle-677c1cf633409bfdbb11942d,gold,Biology/Medicine,0,0,0,0,0,0
+hle-67313652f659ba7b3fd1fe40,gold,Humanities/Social Science,1,0,1,1,1,1
+hle-675b84caa03d8b4e391dcc88,revision,Biology/Medicine,1,1,0,0,0,1
+hle-6720c0cd083a628a849fcb51,gold,Other,0,0,0,0,0,0
+hle-670e76dbfb3b4f650fe86113,revision,Chemistry,0,0,1,1,1,1
+hle-673a5f9b329d98c7d4b69d5f,gold,Biology/Medicine,1,1,1,1,1,1
+hle-6712a11465fc44ae631f703d,gold,Computer Science/AI,0,0,1,0,1,0
+hle-668825f80a642802bdfeadfa,gold,Humanities/Social Science,1,0,1,0,1,1
+hle-6716dc349a0dd17680df31df,revision,Math,0,0,1,1,0,1
+hle-66e949664ea2c791558f8620,gold,Computer Science/AI,1,0,1,1,1,1
+hle-66eafb96b082c5e6a76a49c0,gold,Humanities/Social Science,0,1,0,0,0,0
+hle-66f378a504165ae3e4f46de9,gold,Physics,1,0,1,1,1,1
+hle-674365a2b5d4e34a242899c5,revision,Math,1,1,1,1,0,0
+hle-6723ec50479384d8942cca75,gold,Humanities/Social Science,1,1,1,1,1,1
+hle-673a8c2e4e2e35b51a27fafd,gold,Biology/Medicine,0,0,1,0,0,0
+hle-67666a593e38774fc651f9f3,gold,Biology/Medicine,0,0,1,0,1,1
+hle-670aa3e255f3b29ec899f979,gold,Humanities/Social Science,0,1,1,1,1,1
+hle-671aee77ed3d54e87368bc9a,gold,Math,0,0,1,1,1,1
+hle-673735aa61f20f11eb1097d2,gold,Other,0,0,1,1,1,1
+hle-6724ff2892419e4380b56880,revision,Biology/Medicine,0,0,0,0,0,0
+hle-66ec11b230ba0debf40b1fec,revision,Math,0,0,0,0,0,0
+hle-66e88728ba7d8bc0d5806f3a,gold,Biology/Medicine,0,0,1,0,1,0
+hle-67435ecfa59a37c4a0f5d579,revision,Math,1,1,1,1,1,1
+hle-66eadaf22b7de7dec0a046bd,gold,Math,1,0,1,1,1,1
+hle-66ee158c5db68805b7d3d27b,revision,Biology/Medicine,0,0,0,0,0,0
+hle-6739691ecea30e65e1f96876,gold,Computer Science/AI,0,1,1,1,1,1
+hle-672588e1f71812e186947615,gold,Physics,1,0,1,1,1,1
+hle-67228be893273f2ea4d39e36,revision,Chemistry,0,0,0,0,0,0
+hle-670e92583011a5b80bfb6c60,gold,Math,1,1,1,1,1,1
+hle-671ffad8e46fcc9dbd54ce6e,revision,Biology/Medicine,0,0,1,1,1,1
+hle-67379dd995d9299b8ac8439c,gold,Biology/Medicine,0,0,1,0,1,1
+hle-6722a52340918481038cda8e,revision,Chemistry,0,0,1,1,1,1
+hle-6723fc382a5a297be25c2d79,gold,Biology/Medicine,1,0,0,0,0,0
+hle-6724f79792419e4380b5686a,gold,Math,1,0,1,1,1,1
+hle-6725a933e10373a976b7e2a2,gold,Computer Science/AI,1,0,1,1,0,1
+hle-66f0bc36c6a29a8fa8010813,revision,Computer Science/AI,0,0,0,0,0,1
+hle-673722c82bfc8ab579ed111f,gold,Humanities/Social Science,1,0,1,1,1,1
+hle-6725e3f7603864c505f3a699,revision,Math,0,0,1,0,1,1
+hle-66fbbe8cb6f8564117792b00,revision,Math,0,0,0,0,0,0
+hle-6724ea8fef7ca78ae041e22d,revision,Computer Science/AI,1,0,1,1,1,1
+hle-66e8784d70625d8c7700315a,gold,Computer Science/AI,1,0,1,1,1,1
+hle-66eaf456afe364e4f477b78f,gold,Humanities/Social Science,0,0,0,0,0,0
+hle-66e4cdec11c64a7e4051b2d9,gold,Computer Science/AI,1,1,1,1,1,0
+hle-6725c3719aac82ce9cf99f23,revision,Biology/Medicine,1,0,1,0,1,0
+hle-66ea3fb6e2dc97dd61195fe6,revision,Computer Science/AI,1,0,1,1,0,1
+hle-673029b26ad714f5469388f5,gold,Math,1,1,1,1,1,1
+hle-66ef3de8b8a1ba6e0ba23498,gold,Biology/Medicine,1,0,1,1,1,1
+hle-66f8cff8469c315e2c9ed2f6,revision,Physics,0,0,0,0,0,0
+hle-671963d90f87e9920aff9d11,gold,Computer Science/AI,0,0,0,0,0,0
+hle-671d97e729e7fde7166e4743,gold,Engineering,1,0,0,1,0,1
+hle-672403a54850f72c4c930d47,gold,Biology/Medicine,0,0,0,0,0,0
+hle-67335820c7d8c66591e6dfc7,revision,Biology/Medicine,0,0,1,1,1,1
+hle-6734af9217a9687889930afd,revision,Math,1,1,1,1,0,1
+hle-6701a951f96e98d9d4df3e02,gold,Math,0,0,1,0,0,0
+hle-66fcc286eab6d512704d96af,gold,Humanities/Social Science,0,0,0,0,0,0
+hle-67082afe09cbab4e7c6f62aa,gold,Computer Science/AI,1,0,1,1,1,1
+hle-672d33eb99799bd05725ea25,revision,Computer Science/AI,0,0,0,0,0,0
+hle-67154c094650e5ddd384d861,gold,Math,0,1,1,1,0,1
+hle-66f86bbb27a30cecdc2d6c7e,gold,Physics,0,0,1,1,1,1
+hle-6722b1f9f3a489ee08117730,gold,Biology/Medicine,1,1,1,1,1,1
+hle-66ebefa090db075818df99a9,gold,Humanities/Social Science,0,0,0,0,0,0
+hle-6777764d6b3f27cf12b17555,revision,Biology/Medicine,0,0,0,0,1,0
+hle-67383288f2df805520bc86b5,gold,Biology/Medicine,0,0,0,0,0,0
+hle-671567cd87cd585dc9f613db,gold,Computer Science/AI,1,1,1,1,1,1
+hle-67672352c393c4ff629cb820,gold,Biology/Medicine,0,1,0,0,1,0
+hle-67352e9911e5510fc618f619,gold,Math,1,0,1,1,1,1
+hle-6702b8bebb1c7fc12ef340a6,revision,Biology/Medicine,1,0,1,1,1,1
+hle-672be113f0b152f5e0c9e635,revision,Computer Science/AI,0,0,1,1,1,1
+hle-671f083dc8da11076ce9960e,gold,Biology/Medicine,0,0,1,1,1,1
+hle-6706bda4cdc5e37f6814fc00,gold,Computer Science/AI,0,0,1,0,1,1
+hle-673668e658bad7ba89d4ad54,gold,Math,0,0,1,0,0,0
+hle-66f57a7e9f9308128679f668,gold,Biology/Medicine,1,0,1,1,1,1
+hle-67209100563d776c82113dba,gold,Other,0,0,1,0,0,0
+hle-67315c7e7fcf9ea998467bd6,revision,Biology/Medicine,0,0,1,1,1,1
+hle-66ffcfa0864258b2f971a80c,gold,Math,0,0,1,1,1,1
+hle-67256e36e5e6cc87293fc3f0,gold,Biology/Medicine,0,0,1,1,1,1
+hle-672507e82cc2a1349f1ffaf1,revision,Biology/Medicine,0,0,0,0,0,0
+hle-67241607454d2eee0ceef762,gold,Computer Science/AI,0,0,0,0,1,0
+hle-670f289fb671096a201efee4,gold,Biology/Medicine,0,0,1,1,0,0
+hle-6724ffb21d07f0962c8993cf,revision,Biology/Medicine,0,0,1,0,1,1
+hle-66f47471bba0ce38e1ca559f,gold,Humanities/Social Science,1,0,1,1,1,1
+hle-670bcb222407af9de8866eda,gold,Math,1,0,0,0,0,0
+hle-6724a047d917564737255345,gold,Math,0,1,0,1,0,0
